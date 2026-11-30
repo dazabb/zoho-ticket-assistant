@@ -3,7 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const ORDER = ['MONDE-MAKATI', 'MONDE-AWS', 'MONDE-MK2', 'MONDE-MK2-2', 'MONDE-LenovoSTR'];
-  const state = {vpgs:null, alerts:null, alertInvalidDates:[], fileNames:{}, images:{}, generated:false, subject:'', originalHtml:'', profileId:'guest'};
+  const state = {vpgs:null, alerts:null, alertInvalidDates:[], fileNames:{}, images:{}, crops:[], cropEpoch:0, cropBusy:false, cropMessages:[], generated:false, subject:'', originalHtml:'', profileId:'guest'};
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const localDate = () => {const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   // The RPO column is seconds. Keep sub-minute ranges concise, but format
@@ -216,6 +216,7 @@
     const complete=Array.isArray(state.vpgs)&&Array.isArray(state.alerts);
     $('generateBtn').disabled=!complete;
     $('results').classList.toggle('hidden', !state.vpgs);
+    $('capturePanel').hidden=!state.vpgs;
     if(!state.vpgs){$('sourceStatus').className='info';$('sourceStatus').textContent='Upload both files.';return}
     const counts={total:state.vpgs.length,green:0,yellow:0,red:0,unknown:0};
     for(const row of state.vpgs)counts[row.level==='green'?'green':row.level==='yellow'?'yellow':row.level==='red'?'red':'unknown']++;
@@ -227,13 +228,9 @@
       const errors=rows.filter(r=>r.level==='red').length,warns=rows.filter(r=>r.level==='yellow').length;
       return `<div class="site"><strong>${escapeHtml(site)}</strong><div class="site-rpo">${range}</div><div class="detail">${rows.length} VPGs · ${normal.length} meeting SLA</div>${(exceptions.length||errors||warns)?`<span class="flag">${[exceptions.length?exceptions.length+' SLA exception(s)':'',errors?errors+' Red Alert'+(errors===1?'':'s'):'',warns?warns+' Yellow Alert'+(warns===1?'':'s'):''].filter(Boolean).join(' · ')}</span>`:'<span class="detail" style="color:#16834e">All meeting SLA</span>'}</div>`;
     }).join('');
-    $('screenshotInputs').innerHTML=sites().map((site,i)=>`<label class="screen-field">${escapeHtml(site)}<input aria-label="Screenshot for ${escapeHtml(site)}" type="file" data-site="${i}" accept="image/png,image/jpeg,image/webp"></label>`).join('');
-    $('screenshotInputs').querySelectorAll('input').forEach(input=>input.addEventListener('change',async e=>{
-      const f=e.target.files[0];if(!f)return;
-      if(f.size>8*1024*1024){toast('Please use a screenshot under 8 MB.');e.target.value='';return}
-      if(!['image/png','image/jpeg','image/webp'].includes(f.type)){toast('Use PNG, JPEG, or WebP screenshot files.');e.target.value='';return}
-      try{const site=sites()[Number(input.dataset.site)];state.images[site]=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(f)});markDirty();toast(`${site} screenshot added. Generate again to include it.`)}catch(err){toast('Could not read screenshot.')}
-    }));
+    refreshScreenshotInputs();
+    renderCrops();
+    renderAppliedImages();
     $('alertList').innerHTML=currentVpgAlerts().map(a=>alertItem(a)).join('')||'<div class="empty">No Red or Yellow VPGs in the imported VPG file.</div>';
     const others=(state.alerts||[]).filter(a=>a.entity!=='VPG');
     $('zvmAlerts').innerHTML=others.length?`<div class="mini"><b>Additional monitoring alerts (${others.length})</b> — review separately; these are not included in the VPG alert summary.</div>`+others.map(a=>alertItem(a)).join(''):'';
@@ -255,6 +252,80 @@
     $('sourceStatus').textContent=complete?(warnings.length?'Check alerts: '+warnings.join(' '):'Files ready.'):'Upload Monitoring Alert.csv.';
   }
   function sites(){return [...new Set((state.vpgs||[]).map(r=>r.site).filter(Boolean))].sort((a,b)=>{const ia=ORDER.indexOf(a),ib=ORDER.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b)})}
+  // The screenshot is optional evidence only. CSVs remain the authority
+  // for all SLA states, RPO values and alert text. Images never leave the browser.
+  const MAX_IMAGE_BYTES=25*1024*1024, MAX_IMAGE_PIXELS=40*1024*1024;
+  async function imageCanvas(file){
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Use PNG, JPEG or WebP screenshots.');
+    if(file.size>MAX_IMAGE_BYTES)throw Error('Screenshot exceeds 25 MB. Use separate captures.');
+    const url=URL.createObjectURL(file),img=new Image();
+    try{img.src=url;await img.decode();if(img.naturalWidth*img.naturalHeight>MAX_IMAGE_PIXELS)throw Error('Screenshot is too large. Capture smaller sections.');const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);return c;}finally{URL.revokeObjectURL(url);}
+  }
+  function refreshScreenshotInputs(){
+    $('screenshotInputs').innerHTML=sites().map((site,i)=>`<label class="screen-field">${escapeHtml(site)}<input aria-label="Screenshot for ${escapeHtml(site)}" type="file" data-site="${i}" accept="image/png,image/jpeg,image/webp" multiple></label>`).join('');
+    $('screenshotInputs').querySelectorAll('input').forEach(input=>input.addEventListener('change',async()=>{
+      const files=[...input.files],site=sites()[Number(input.dataset.site)],epoch=state.cropEpoch;if(!files.length||!site)return;
+      try{const images=[];for(const f of files){const c=await imageCanvas(f);images.push({data:c.toDataURL('image/png'),count:null});}if(epoch!==state.cropEpoch)return;state.images[site]=images;markDirty();renderAppliedImages();toast(`${site} screenshot(s) added. Generate again to include them.`);}catch(err){toast(err.message);}finally{input.value='';}
+    }));
+  }
+  function countReview(){
+    const expected=Object.fromEntries(sites().map(site=>[site,state.vpgs.filter(v=>v.site===site).length]));
+    const actual=Object.create(null),manual=new Set();
+    for(const site of sites())for(const image of (state.images[site]||[])){if(image.count==null)manual.add(site);else actual[site]=(actual[site]||0)+image.count;}
+    for(const g of state.crops)if(g.site)actual[g.site]=(actual[g.site]||0)+g.count;
+    return {expected,actual,manual};
+  }
+  function renderCounts(){
+    const {expected,actual,manual}=countReview();
+    $('captureCounts').innerHTML=(state.crops.length||sites().some(site=>state.images[site]?.length))?'<div class="mini"><b>Applied + pending automatic crops vs. VPG CSV</b></div>'+Object.entries(expected).map(([site,n])=>{
+      const count=actual[site]||0;return `<div><b>${escapeHtml(site)}</b>: ${count} / ${n} CSV rows${manual.has(site)?' — manual image(s) also attached; check coverage':count===n?' — count matches':count>n?' — possible overlapping captures':' — incomplete or not uploaded'}</div>`;
+    }).join('')+'<div class="mini">Matching counts are not proof of unique rows. Review repeated/overlapping captures before applying.</div>':'';
+    $('applyCrops').disabled=state.cropBusy||!state.crops.length||state.crops.some(g=>!sites().includes(g.site))||!$('confirmCrops').checked;
+  }
+  function renderCrops(){
+    $('captureFiles').disabled=state.cropBusy;
+    $('captureStatus').textContent=state.cropBusy?'Splitting screenshots…':state.cropMessages.join(' ')||(state.crops.length?`${state.crops.length} crop(s) ready for review.`:'No automatic crops yet.');
+    $('captureReview').innerHTML=state.crops.map((g,i)=>`<div class="capture-item"><p><b>Crop ${i+1}</b> · ${g.count} row${g.count===1?'':'s'} · ${escapeHtml(g.file)}</p><label class="field-label" for="cropSite${i}">Recovery Site${g.site?' (detected)':' (choose manually)'}</label><select id="cropSite${i}" data-index="${i}"><option value="">Choose site</option>${sites().map(site=>`<option value="${escapeHtml(site)}"${site===g.site?' selected':''}>${escapeHtml(site)}</option>`).join('')}</select><img alt="Review screenshot crop ${i+1}" src="${g.data}"><div class="capture-actions"><button type="button" class="btn" data-view="${i}">View full crop</button><button type="button" class="btn" data-remove="${i}">Remove</button></div></div>`).join('');
+    $('captureReview').querySelectorAll('select').forEach(el=>{el.disabled=state.cropBusy;el.addEventListener('change',()=>{state.crops[+el.dataset.index].site=el.value;$('confirmCrops').checked=false;renderCounts();});});
+    $('captureReview').querySelectorAll('[data-remove]').forEach(el=>el.addEventListener('click',()=>{state.crops.splice(+el.dataset.remove,1);$('confirmCrops').checked=false;renderCrops();}));
+    $('captureReview').querySelectorAll('[data-view]').forEach(el=>el.addEventListener('click',()=>viewImage(state.crops[+el.dataset.view].data)));
+    renderCounts();
+  }
+  function viewImage(data){
+    const d=document.createElement('dialog');d.style.cssText='max-width:95vw;width:95vw;max-height:92vh;overflow:auto;padding:12px;border:1px solid #aaa;border-radius:8px;background:white;color:#222';
+    const close=document.createElement('button');close.className='btn';close.textContent='Close preview';close.addEventListener('click',()=>d.close());
+    const img=new Image();img.src=data;img.alt='Full-resolution screenshot crop';img.style.cssText='display:block;max-width:none;width:auto;height:auto;margin-top:8px';d.append(close,img);document.body.appendChild(d);d.addEventListener('close',()=>d.remove());d.showModal();
+  }
+  $('captureFiles').addEventListener('change',async()=>{
+    const files=[...$('captureFiles').files];$('captureFiles').value='';if(!files.length||!state.vpgs||state.cropBusy)return;
+    const epoch=state.cropEpoch;state.cropBusy=true;$('confirmCrops').checked=false;renderCrops();
+    for(const file of files){
+      try{const c=await imageCanvas(file);if(epoch!==state.cropEpoch)return;const result=window.MondeScreenshot.split(c,sites());if(epoch!==state.cropEpoch)return;
+        const groups=result.groups.map(g=>({...g,site:sites().includes(g.site)?g.site:'',file:file.name}));state.crops.push(...groups);
+        state.cropMessages.push(`${file.name}: ${result.rows} complete rows in ${groups.length} crop(s).${result.partial?' '+result.partial+' clipped/partial row boundary(s) skipped; capture these again.':''}`);
+      }catch(err){if(epoch!==state.cropEpoch)return;state.cropMessages.push(`${file.name}: ${err.message}`);}
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();}
+  });
+  $('clearCrops').addEventListener('click',()=>{state.cropEpoch++;state.cropBusy=false;state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();});
+  $('confirmCrops').addEventListener('change',renderCounts);
+  $('applyCrops').addEventListener('click',()=>{
+    if($('applyCrops').disabled)return;
+    const grouped={};for(const g of state.crops)(grouped[g.site]??=[]).push({data:g.data,count:g.count});
+    for(const [site,images] of Object.entries(grouped))state.images[site]=[...(state.images[site]||[]),...images];
+    state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();renderAppliedImages();markDirty();toast('Reviewed crops added. Generate report to include them.');
+  });
+  function renderAppliedImages(){
+    renderCounts();
+    $('appliedImages').innerHTML=sites().flatMap((site,siteIdx)=>(state.images[site]||[]).map((image,i)=>`<div class="capture-item"><p><b>${escapeHtml(site)}</b> · Image ${i+1}${image.count==null?'':' · '+image.count+' rows'}</p><img alt="${escapeHtml(site)} screenshot ${i+1}" src="${image.data}"><div class="capture-actions"><button type="button" class="btn" data-copy-image="${siteIdx}:${i}">Copy PNG</button><button type="button" class="btn" data-save-image="${siteIdx}:${i}">Download PNG</button><button type="button" class="btn" data-delete-image="${siteIdx}:${i}">Remove</button></div></div>`)).join('');
+    function get(key){const [si,i]=key.split(':').map(Number);const site=sites()[si];return {site,i,image:state.images[site]?.[i]};}
+    $('appliedImages').querySelectorAll('[data-copy-image]').forEach(el=>el.addEventListener('click',async()=>{
+      const {image}=get(el.dataset.copyImage);try{if(!navigator.clipboard?.write||!window.ClipboardItem)throw Error();const blob=fetch(image.data).then(r=>r.blob());await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);toast('PNG copied. Paste it under the corresponding site Status in Zoho.');}catch(err){toast('Image clipboard unavailable. Use Download PNG instead.');}
+    }));
+    $('appliedImages').querySelectorAll('[data-save-image]').forEach(el=>el.addEventListener('click',()=>{const {site,i,image}=get(el.dataset.saveImage);const a=document.createElement('a');a.href=image.data;a.download=site.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+(i+1)+'.png';a.click();}));
+    $('appliedImages').querySelectorAll('[data-delete-image]').forEach(el=>el.addEventListener('click',()=>{const {site,i}=get(el.dataset.deleteImage);state.images[site].splice(i,1);markDirty();renderAppliedImages();}));
+  }
   function alertItem(a){
     const status=a.level==='red'?'Red':'Yellow';
     const description=a.description||fallbackAlertDetail(a);
@@ -267,7 +338,7 @@
       const content=await file.text();
       if(type==='vpg'){
         const rows=getVpgs(content);if(!rows.length)throw new Error('No VPG rows were found.');
-        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
+        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};state.crops=[];state.cropMessages=[];state.cropEpoch++;state.cropBusy=false;$('captureFiles').value='';$('confirmCrops').checked=false;$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
       }else{
         state.alerts=getAlerts(content);state.fileNames.alert=file.name;$('alertFileLabel').textContent=`✓ ${file.name} · ${state.alerts.length} alerts`;$('alertSymbol').textContent='✓';$('alertDrop').classList.add('ready');
       }
@@ -353,8 +424,7 @@
     const alerts=currentVpgAlerts();
     for(const site of sites()){
       html+=`<div class="site-block"><p><b>Recovery Site: ${escapeHtml(site)}</b></p><p><b>Status:</b> ${reportStatus(site)}</p>`;
-      const shot=state.images[site];
-      if(shot)html+=`<img class="report-image" alt="Zerto status for ${escapeHtml(site)}" src="${shot}">`;
+      for(const shot of (state.images[site]||[]))html+=`<p style="margin:8px 0"><img class="report-image" alt="VPG status for ${escapeHtml(site)}" src="${shot.data}" style="display:block;width:100%;max-width:100%;height:auto"></p>`;
       const siteAlerts=alerts.filter(a=>a.site===site);
       if(!siteAlerts.length){html+='<p>Alerts: None</p>'}
       else{
@@ -440,7 +510,7 @@
   });
   $('copyReport').addEventListener('click',async()=>{
     if(!state.generated)return;
-    toast(await copyFormattedContent($('reportPreview'))?'Formatted email copied, including the table.':'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
+    toast(await copyFormattedContent($('reportPreview'))?'Formatted email copied. Check images after pasting into Zoho.':'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
   });
   $('copyTable').addEventListener('click',async()=>{
     if(!state.generated)return;
