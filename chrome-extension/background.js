@@ -1,3 +1,4 @@
+importScripts("zerto-capture-worker.js");
 (function () {
   "use strict";
 

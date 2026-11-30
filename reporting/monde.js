@@ -284,6 +284,7 @@
   }
   function renderCrops(){
     $('captureFiles').disabled=false;
+    $('importAutoVpg').disabled=state.cropBusy;
     $('captureStatus').textContent=state.cropBusy?'Splitting screenshots…':state.cropMessages.join(' ')||(state.crops.length?`${state.crops.length} crop(s) ready for review.`:'No automatic crops yet.');
     $('captureReview').innerHTML=state.crops.map((g,i)=>`<div class="capture-item"><p><b>Crop ${i+1}</b> · ${g.count} row${g.count===1?'':'s'} · ${escapeHtml(g.file)}</p><label class="field-label" for="cropSite${i}">Recovery Site${g.site?' (detected)':' (choose manually)'}</label><select id="cropSite${i}" data-index="${i}"><option value="">Choose site</option>${sites().map(site=>`<option value="${escapeHtml(site)}"${site===g.site?' selected':''}>${escapeHtml(site)}</option>`).join('')}</select><img alt="Review screenshot crop ${i+1}" src="${g.data}"><div class="capture-actions"><button type="button" class="btn" data-view="${i}">View full crop</button><button type="button" class="btn" data-remove="${i}">Remove</button></div></div>`).join('');
     $('captureReview').querySelectorAll('select').forEach(el=>{el.disabled=state.cropBusy;el.addEventListener('change',()=>{state.crops[+el.dataset.index].site=el.value;$('confirmCrops').checked=false;renderCounts();});});
@@ -320,6 +321,41 @@
       }
     }finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();}}
   }
+  // The extension is user-triggered in the Zerto tab. Import into this frame
+  // only on explicit request; never send the CSV or screenshots to a server.
+  function captureRequest(action,data={},timeout=7000){
+    return new Promise((resolve,reject)=>{
+      const id=crypto.randomUUID?crypto.randomUUID():`capture-${Date.now()}-${Math.random()}`,target=location.origin==='null'?'*':location.origin;
+      const done=(err,value)=>{clearTimeout(timer);window.removeEventListener('message',onReply);err?reject(err):resolve(value);};
+      const onReply=e=>{if(e.source!==window||e.origin!==location.origin||e.data?.type!=='mau:vpg-response'||e.data.id!==id)return;const r=e.data.response;r?.ok?done(null,r):done(Error(r?.error||'Capture extension unavailable.'));};
+      const timer=setTimeout(()=>done(Error('No capture extension response. Install v1.6.3, reload the extension and refresh MAU.')),timeout);
+      window.addEventListener('message',onReply);window.postMessage({type:'mau:vpg-request',id,action,...data},target);
+    });
+  }
+  const autoStatus=message=>$('autoVpgStatus').textContent=message;
+  function describeCapture(result){const m=result.meta;if(!m)return result.lastError||'No capture yet. Click the MAU extension icon in the Zerto VPG tab.';
+    return `${m.status==='running'?'Capturing':m.status==='ready'?'Capture ready':m.status==='partial'?'Partial capture':'Capture failed'} · ${m.frames} frame(s), ${m.rows} observed rows. ${m.created?'Captured '+new Date(m.created).toLocaleString()+'. ':''}${[...(m.warnings||[]),m.error||'',result.lastError||''].filter(Boolean).join(' ')}`;}
+  $('checkAutoVpg').addEventListener('click',async()=>{try{autoStatus('Checking extension…');autoStatus(describeCapture(await captureRequest('mauVpgCaptureStatus')));}catch(e){autoStatus(e.message);}});
+  $('importAutoVpg').addEventListener('click',async()=>{
+    if(!state.vpgs||state.cropBusy){toast('Upload the VPG CSV first and wait for current screenshot processing.');return;}
+    if((state.crops.length||Object.values(state.images).some(a=>a.length))&&!window.confirm('Replace the current screenshot set with the automatically captured, CSV-matched rows? You can add manual screenshots afterward.'))return;
+    const epoch=state.cropEpoch;state.cropBusy=true;renderCrops();$('importAutoVpg').disabled=true;
+    try{
+      autoStatus('Checking capture…');const result=await captureRequest('mauVpgCaptureStatus');const meta=result.meta;
+      if(!meta||!['ready','partial'].includes(meta.status)||!meta.frames)throw Error(describeCapture(result));
+      if(meta.frames>60)throw Error('Invalid capture frame count.');
+      if(meta.created&&Date.now()-meta.created>4*3600000&&!window.confirm('This capture is more than four hours old. Use it only if it belongs to these CSV exports. Continue?'))throw Error('Import cancelled. Capture the current VPG table again.');
+      const frames=[];for(let i=0;i<meta.frames;i++){if(epoch!==state.cropEpoch)return;autoStatus(`Importing captured frame ${i+1} of ${meta.frames}…`);frames.push((await captureRequest('mauVpgCaptureFrame',{captureId:meta.id,index:i},15000)).frame);}
+      const data=await window.MondeAutoCapture.assemble(frames,state.vpgs);if(epoch!==state.cropEpoch)return;
+      if(!data.matched)throw Error('No captured VPG names and recovery sites match this CSV. Capture the correct Monde table again.');
+      state.images={};state.crops=data.crops;$('confirmCrops').checked=false;markDirty();renderAppliedImages();
+      const missing=data.missing.length?` Missing ${data.missing.length}: ${data.missing.slice(0,12).map(v=>v.site+' / '+v.name).join('; ')}${data.missing.length>12?'…':''}.`:'';
+      const summary=`Matched ${data.matched} / ${state.vpgs.length} unique CSV VPGs; ${data.duplicateCount} overlapping row(s) removed; ${data.unmatched.length} unmatched or incomplete observation(s) skipped.${missing}`;
+      state.cropMessages=[summary,...(meta.warnings||[]),...(meta.error?[meta.error]:[])];autoStatus(summary+' Review the crops and confirm before generating.');
+      // Keep the capture available for retry, until the next capture or explicit clear.
+    }catch(e){autoStatus(e.message);toast(e.message);}
+    finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();if(state.cropQueue.length)void processCaptures();}$('importAutoVpg').disabled=false;}
+  });
   $('captureFiles').addEventListener('change',()=>{
     const files=[...$('captureFiles').files];$('captureFiles').value='';enqueueCaptures(files);
   });

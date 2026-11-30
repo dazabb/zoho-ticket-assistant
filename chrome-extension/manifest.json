@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "MAU Operation Desk - Zoho Autofill",
-  "version": "1.6.2",
-  "description": "Fill new or confirmed edit tickets in SANDZ and Managed Shared Service; manual Save/Submit.",
+  "version": "1.6.3",
+  "description": "MAU Zoho ticket autofill and user-triggered Zerto VPG scrolling capture.",
   "background": {
     "service_worker": "background.js"
   },
@@ -23,15 +23,33 @@
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://dazabb.github.io/zoho-ticket-assistant/reporting/monde.html*",
+        "http://localhost:3000/reporting/monde.html*",
+        "http://127.0.0.1:3000/reporting/monde.html*",
+        "file:///*/reporting/monde.html*"
+      ],
+      "js": [
+        "zerto-report-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "permissions": [
     "tabs",
-    "storage"
+    "storage",
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
     "https://helpcenter.amti.com.ph/*",
     "https://*.zoho.com/*",
     "https://*.zoho.com.ph/*"
-  ]
+  ],
+  "action": {
+    "default_title": "MAU: click on Zerto VPG tab to capture all rows"
+  }
 }

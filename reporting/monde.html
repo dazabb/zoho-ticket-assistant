@@ -125,6 +125,12 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
   <section class="card capture-panel" id="capturePanel" hidden>
     <div class="heading"><div><h2>Optional · Recovery site screenshots</h2><p>Use Edge screenshot (Ctrl+Shift+S). Sort the VPG table by Recovery Site and keep the standard column headers visible.</p></div></div>
     <div class="info">Paste a full capture or multiple captures, or upload files if preferred. MAU splits the table into recovery-site images locally. Review the crops and compare detected row counts with the CSV before applying. New reviewed crops append to previously applied images; remove duplicates if necessary. Scroll inside Zerto and capture any rows that Edge does not include.</div>
+    <div class="capture-item" style="margin:12px 0">
+      <h3 style="margin:0 0 6px">Auto Scroll &amp; Capture All VPGs</h3>
+      <p class="mini">Install <a href="../MAU-Zoho-Extension-v1.6.3.zip" download>MAU extension v1.6.3</a>. Open Zerto VPGs, search <b>monde</b>, sort by Recovery Site, then click the MAU extension icon in the browser toolbar. Keep the Zerto tab active until the icon says <b>OK</b>. Return here and import the captured rows.</p>
+      <div class="capture-actions"><button class="btn primary" id="importAutoVpg" type="button">Import captured VPGs</button><button class="btn" id="checkAutoVpg" type="button">Check capture status</button></div>
+      <p class="mini" id="autoVpgStatus" role="status" aria-live="polite">No capture imported. Captures stay in the browser and are cleared when the extension session ends.</p>
+    </div>
     <label for="capturePaste" class="field-label">Paste Edge screenshots</label>
     <textarea id="capturePaste" class="capture-paste" rows="2" spellcheck="false" aria-describedby="capturePasteHelp" placeholder="Click here and press Ctrl + V to paste a screenshot. Repeat for each capture."></textarea>
     <p class="mini" id="capturePasteHelp">Images are processed locally. Paste each screenshot in turn; crops are queued automatically. Review the site labels before generating the email.</p>
@@ -140,5 +146,6 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
   
 </div><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="monde-screenshot.js?v=3.2.5-site-paste-2"></script>
-<script src="monde.js?v=3.2.5-site-paste-2"></script>
+<script src="monde-auto-capture.js?v=3.2.5-auto-vpg-1"></script>
+<script src="monde.js?v=3.2.5-auto-vpg-1"></script>
 </body></html>

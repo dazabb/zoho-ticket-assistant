@@ -44,3 +44,15 @@ If an older **Ticket Assistant Zoho Autofill** extension is installed, remove or
 - Subjects include the selected device serial number; source fields take priority over later technician updates about other devices.
 - **Create Ticket** selects the Managed Shared Service layout on the New Ticket form before filling its customer, category, location, support agent, assigned engineer and serial fields. If a dropdown cannot be identified or selected reliably, check it manually.
 - Existing Managed Services Edit Ticket tabs are selected automatically when unambiguous; ticket ID and selected tab are checked before filling. Account Name, Contact Name and Email are never modified. The extension never clicks Save or Submit.
+
+## v1.6.3 — Zerto VPG Auto Scroll & Capture
+Open the HTTPS Zerto Analytics VPG page, filter `monde`, sort Recovery Site,
+keep all the standard columns visible and click the MAU extension toolbar icon.
+The extension uses activeTab and scripting only after that user action. It
+scrolls the inner table, captures overlapping visible sections, restores the
+original scroll position, and stores cropped table frames temporarily in the
+extension session. No credentials or external AI requests are used. Keep the
+Zerto tab active during capture. OK on the icon means frames are ready, not a
+guarantee of full CSV coverage. In the MAU v3.2.5 Monde report, click Import
+captured VPGs and review unique CSV coverage. A new capture or browser/extension
+session reset discards old frames. Zoho ticket autofill behavior is unchanged.
