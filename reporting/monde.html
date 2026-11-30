@@ -91,6 +91,8 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
 @media(max-width:580px){.recipients-row{grid-template-columns:30px minmax(0,1fr)}.recipients-row button{grid-column:2;justify-self:start}}
 
 /* Local recovery-site screenshot review */
+.capture-paste{display:block;box-sizing:border-box;width:100%;min-height:78px;margin:12px 0 8px;padding:14px;border:2px dashed #a3b5ca;border-radius:9px;background:transparent;color:inherit;font:inherit;resize:vertical;line-height:1.5}.capture-paste:focus{outline:2px solid #2868d8;outline-offset:2px;border-color:#2868d8}.theme-dark .capture-paste{border-color:#626f82}.capture-paste::placeholder{color:inherit;opacity:.75}
+
 .capture-panel{margin-top:18px}.capture-panel[hidden]{display:none}.capture-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.capture-actions input{max-width:100%;font-size:12px}.capture-review{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:10px 0}.capture-item{border:1px solid #dbe2ea;border-radius:8px;padding:12px;min-width:0}.capture-item select{width:100%;padding:7px;border:1px solid #cdd7e2;border-radius:6px;background:inherit;color:inherit;font:inherit}.capture-item img{display:block;width:100%;max-height:190px;object-fit:contain;object-position:top left;background:white;margin:8px 0;border:1px solid #dce4ed}.capture-item .btn{padding:7px 10px}.capture-counts{font-size:12px;line-height:1.7;margin:10px 0}.capture-item p{margin:4px 0}.capture-panel .screens{border-top:1px solid #dbe2ea;padding-top:8px}.preview .report-image{max-width:100%;max-height:none;height:auto;object-fit:contain;display:block;margin:8px 0}.theme-dark .capture-item,.theme-dark .capture-panel .screens{border-color:#3c4149}.theme-dark .capture-item select{background:#22252a;border-color:#4a505c}.theme-dark .capture-item select option{background:#22252a;color:#f0f2f6}@media print{.capture-panel{display:none!important}}
 </style>
 <script>
@@ -122,7 +124,10 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
   </div></details>
   <section class="card capture-panel" id="capturePanel" hidden>
     <div class="heading"><div><h2>Optional · Recovery site screenshots</h2><p>Use Edge screenshot (Ctrl+Shift+S). Sort the VPG table by Recovery Site and keep the standard column headers visible.</p></div></div>
-    <div class="info">Upload a full capture or multiple captures. MAU splits the table into recovery-site images locally. Review the crops and compare detected row counts with the CSV before applying. New reviewed crops append to previously applied images; remove duplicates if necessary. Scroll inside Zerto and capture any rows that Edge does not include.</div>
+    <div class="info">Paste a full capture or multiple captures, or upload files if preferred. MAU splits the table into recovery-site images locally. Review the crops and compare detected row counts with the CSV before applying. New reviewed crops append to previously applied images; remove duplicates if necessary. Scroll inside Zerto and capture any rows that Edge does not include.</div>
+    <label for="capturePaste" class="field-label">Paste Edge screenshots</label>
+    <textarea id="capturePaste" class="capture-paste" rows="2" spellcheck="false" aria-describedby="capturePasteHelp" placeholder="Click here and press Ctrl + V to paste a screenshot. Repeat for each capture."></textarea>
+    <p class="mini" id="capturePasteHelp">Images are processed locally. Paste each screenshot in turn; crops are queued automatically. Review the site labels before generating the email.</p>
     <div class="capture-actions"><label for="captureFiles" class="field-label" style="margin:0">Full VPG screenshot(s)</label><input type="file" id="captureFiles" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn" id="clearCrops">Clear pending crops</button></div>
     <div id="captureStatus" class="mini" role="status" aria-live="polite">No automatic crops yet.</div>
     <div id="captureReview" class="capture-review"></div>
@@ -131,9 +136,9 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
     <div id="appliedImages" class="capture-review"></div>
     <details class="screens"><summary>Manual screenshots by site (fallback)</summary><p class="mini">Add or replace images for any individual recovery site. Multiple files per site are supported.</p><div class="screens-grid" id="screenshotInputs"></div></details>
   </section>
-  <section class="card report-card" id="reportCard" hidden><div class="heading"><h2>3. Email</h2></div><div class="toolbar"><span class="copy-tip" id="reportHint"></span><div class="toolbar-btns"><button id="copySubject" class="btn" disabled>Copy subject</button><button id="copyTable" class="btn" disabled>Copy table</button><button id="copyReport" class="btn primary" disabled>Copy email + images + table</button></div></div><div class="subject" id="reportSubject"><b>Subject:</b> —</div><div class="preview" id="reportPreview"></div></section>
+  <section class="card report-card" id="reportCard" hidden><div class="heading"><h2>3. Email</h2></div><div class="toolbar"><span class="copy-tip" id="reportHint"></span><div class="toolbar-btns"><button id="copySubject" class="btn" disabled>Copy subject</button><button id="copyTable" class="btn" disabled>Copy table</button><button id="copyReport" class="btn primary" disabled>Copy full email + images</button></div></div><div class="subject" id="reportSubject"><b>Subject:</b> —</div><div class="preview" id="reportPreview"></div></section>
   
 </div><div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="monde-screenshot.js?v=3.2.5-site-crop-1"></script>
-<script src="monde.js?v=3.2.5-site-crop-1"></script>
+<script src="monde-screenshot.js?v=3.2.5-site-paste-2"></script>
+<script src="monde.js?v=3.2.5-site-paste-2"></script>
 </body></html>

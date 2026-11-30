@@ -3,7 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const ORDER = ['MONDE-MAKATI', 'MONDE-AWS', 'MONDE-MK2', 'MONDE-MK2-2', 'MONDE-LenovoSTR'];
-  const state = {vpgs:null, alerts:null, alertInvalidDates:[], fileNames:{}, images:{}, crops:[], cropEpoch:0, cropBusy:false, cropMessages:[], generated:false, subject:'', originalHtml:'', profileId:'guest'};
+  const state = {vpgs:null, alerts:null, alertInvalidDates:[], fileNames:{}, images:{}, crops:[], cropEpoch:0, cropBusy:false, cropMessages:[], cropQueue:[], pasteCount:0, generated:false, subject:'', originalHtml:'', profileId:'guest'};
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const localDate = () => {const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
   // The RPO column is seconds. Keep sub-minute ranges concise, but format
@@ -283,7 +283,7 @@
     $('applyCrops').disabled=state.cropBusy||!state.crops.length||state.crops.some(g=>!sites().includes(g.site))||!$('confirmCrops').checked;
   }
   function renderCrops(){
-    $('captureFiles').disabled=state.cropBusy;
+    $('captureFiles').disabled=false;
     $('captureStatus').textContent=state.cropBusy?'Splitting screenshots…':state.cropMessages.join(' ')||(state.crops.length?`${state.crops.length} crop(s) ready for review.`:'No automatic crops yet.');
     $('captureReview').innerHTML=state.crops.map((g,i)=>`<div class="capture-item"><p><b>Crop ${i+1}</b> · ${g.count} row${g.count===1?'':'s'} · ${escapeHtml(g.file)}</p><label class="field-label" for="cropSite${i}">Recovery Site${g.site?' (detected)':' (choose manually)'}</label><select id="cropSite${i}" data-index="${i}"><option value="">Choose site</option>${sites().map(site=>`<option value="${escapeHtml(site)}"${site===g.site?' selected':''}>${escapeHtml(site)}</option>`).join('')}</select><img alt="Review screenshot crop ${i+1}" src="${g.data}"><div class="capture-actions"><button type="button" class="btn" data-view="${i}">View full crop</button><button type="button" class="btn" data-remove="${i}">Remove</button></div></div>`).join('');
     $('captureReview').querySelectorAll('select').forEach(el=>{el.disabled=state.cropBusy;el.addEventListener('change',()=>{state.crops[+el.dataset.index].site=el.value;$('confirmCrops').checked=false;renderCounts();});});
@@ -296,25 +296,55 @@
     const close=document.createElement('button');close.className='btn';close.textContent='Close preview';close.addEventListener('click',()=>d.close());
     const img=new Image();img.src=data;img.alt='Full-resolution screenshot crop';img.style.cssText='display:block;max-width:none;width:auto;height:auto;margin-top:8px';d.append(close,img);document.body.appendChild(d);d.addEventListener('close',()=>d.remove());d.showModal();
   }
-  $('captureFiles').addEventListener('change',async()=>{
-    const files=[...$('captureFiles').files];$('captureFiles').value='';if(!files.length||!state.vpgs||state.cropBusy)return;
-    const epoch=state.cropEpoch;state.cropBusy=true;$('confirmCrops').checked=false;renderCrops();
-    for(const file of files){
-      try{const c=await imageCanvas(file);if(epoch!==state.cropEpoch)return;const result=window.MondeScreenshot.split(c,sites());if(epoch!==state.cropEpoch)return;
-        const groups=result.groups.map(g=>({...g,site:sites().includes(g.site)?g.site:'',file:file.name}));state.crops.push(...groups);
-        state.cropMessages.push(`${file.name}: ${result.rows} complete rows in ${groups.length} crop(s).${result.partial?' '+result.partial+' clipped/partial row boundary(s) skipped; capture these again.':''}`);
-      }catch(err){if(epoch!==state.cropEpoch)return;state.cropMessages.push(`${file.name}: ${err.message}`);}
-      await new Promise(resolve=>setTimeout(resolve,0));
-    }
-    if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();}
+  function enqueueCaptures(files){
+    if(!files.length)return;
+    if(!state.vpgs){toast('Upload the VPG CSV before adding screenshots.');return;}
+    state.cropQueue.push(...files);
+    $('confirmCrops').checked=false;
+    markDirty();
+    if(!state.cropBusy)void processCaptures();
+    else toast(`${files.length} screenshot(s) queued.`);
+  }
+  async function processCaptures(){
+    const epoch=state.cropEpoch;state.cropBusy=true;renderCrops();
+    try{
+      while(epoch===state.cropEpoch&&state.cropQueue.length){
+        const file=state.cropQueue.shift();
+        try{
+          const c=await imageCanvas(file);if(epoch!==state.cropEpoch)return;
+          const result=window.MondeScreenshot.split(c,sites());if(epoch!==state.cropEpoch)return;
+          const groups=result.groups.map(g=>({...g,site:sites().includes(g.site)?g.site:'',file:file.name}));state.crops.push(...groups);
+          state.cropMessages.push(`${file.name}: ${result.rows} complete rows in ${groups.length} crop(s).${result.partial?' '+result.partial+' clipped/partial row boundary(s) skipped; capture these again.':''}`);
+        }catch(err){if(epoch!==state.cropEpoch)return;state.cropMessages.push(`${file.name}: ${err.message}`);}
+        await new Promise(resolve=>setTimeout(resolve,0));
+      }
+    }finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();}}
+  }
+  $('captureFiles').addEventListener('change',()=>{
+    const files=[...$('captureFiles').files];$('captureFiles').value='';enqueueCaptures(files);
   });
-  $('clearCrops').addEventListener('click',()=>{state.cropEpoch++;state.cropBusy=false;state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();});
+  const pasteZone=$('capturePaste');
+  pasteZone.addEventListener('paste',event=>{
+    event.preventDefault();
+    const clipboard=event.clipboardData;
+    if(!clipboard){toast('Clipboard unavailable. Copy an Edge screenshot or use the file picker.');return;}
+    const images=Array.from(clipboard.items||[]).filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
+    const files=images.length?images:Array.from(clipboard.files||[]).filter(file=>file.type.startsWith('image/'));
+    pasteZone.value='';
+    if(!files.length){toast('No image found. Copy the screenshot itself, not its URL or filename.');return;}
+    const named=files.map(file=>new File([file],`Pasted screenshot ${++state.pasteCount}.${file.type==='image/jpeg'?'jpg':file.type==='image/webp'?'webp':'png'}`,{type:file.type}));
+    enqueueCaptures(named);
+  });
+  $('clearCrops').addEventListener('click',()=>{state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();});
   $('confirmCrops').addEventListener('change',renderCounts);
-  $('applyCrops').addEventListener('click',()=>{
-    if($('applyCrops').disabled)return;
+  function applyReviewedCrops(){
+    if($('applyCrops').disabled)return false;
     const grouped={};for(const g of state.crops)(grouped[g.site]??=[]).push({data:g.data,count:g.count});
     for(const [site,images] of Object.entries(grouped))state.images[site]=[...(state.images[site]||[]),...images];
-    state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();renderAppliedImages();markDirty();toast('Reviewed crops added. Generate report to include them.');
+    state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();renderAppliedImages();markDirty();return true;
+  }
+  $('applyCrops').addEventListener('click',()=>{
+    if(applyReviewedCrops())toast('Reviewed crops added. Generate report to include them.');
   });
   function renderAppliedImages(){
     renderCounts();
@@ -338,7 +368,7 @@
       const content=await file.text();
       if(type==='vpg'){
         const rows=getVpgs(content);if(!rows.length)throw new Error('No VPG rows were found.');
-        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};state.crops=[];state.cropMessages=[];state.cropEpoch++;state.cropBusy=false;$('captureFiles').value='';$('confirmCrops').checked=false;$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
+        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};state.crops=[];state.cropMessages=[];state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.pasteCount=0;$('capturePaste').value='';$('captureFiles').value='';$('confirmCrops').checked=false;$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
       }else{
         state.alerts=getAlerts(content);state.fileNames.alert=file.name;$('alertFileLabel').textContent=`✓ ${file.name} · ${state.alerts.length} alerts`;$('alertSymbol').textContent='✓';$('alertDrop').classList.add('ready');
       }
@@ -457,15 +487,21 @@
     if(!state.vpgs||!state.alerts){toast('Please upload both Zerto CSV exports.');return}
     const date=$('reportDate').value;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Please enter the report date.');return}
+    if(state.cropBusy||state.cropQueue.length){toast('Wait for screenshot processing to finish before generating.');return;}
+    if(state.crops.length&&!applyReviewedCrops()){
+      toast('Review the pending screenshot crops, choose their sites and check the confirmation before generating.');
+      $('capturePanel').scrollIntoView({behavior:'smooth',block:'start'});return;
+    }
     const [yyyy,mm,dd]=date.split('-');
     state.subject=`SANDZ-MSDCO-Monde Nissin-MS-VM Status ${mm}/${dd}/${yyyy}`;
     $('reportSubject').innerHTML=`<b>Subject:</b> ${escapeHtml(state.subject)}`;
     $('reportPreview').innerHTML=reportHtml();
     $('reportPreview').contentEditable='true';$('reportPreview').setAttribute('aria-label','Editable daily report email content');
-    $('reportHint').textContent='';$('reportCard').hidden=false;
+    const imageCount=$('reportPreview').querySelectorAll('img.report-image').length;
+    $('reportHint').textContent=imageCount?`${imageCount} inline screenshot(s) included. Copy full email + images, then paste normally in Zoho (Ctrl+V). Check the pasted images before sending.`:'No screenshots included. You can still add screenshots and generate again.';$('reportCard').hidden=false;
     state.generated=true;['copySubject','copyReport','copyTable'].forEach(id=>$(id).disabled=false);
     $('reportCard').scrollIntoView({behavior:'smooth',block:'start'});
-    toast('Report ready.');
+    toast(`Report ready${imageCount?' with '+imageCount+' inline screenshot(s)':''}.`);
   });
   async function copySubjectOnly(){
     const text=state.subject;
@@ -479,7 +515,17 @@
   // turn the three-column/row HTML legend into text when pasted into Zoho Desk.
   // Try HTML clipboard first, then browser rich-selection copy (supports tables).
   async function copyFormattedContent(node){
-    const html=`<html><body><div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#202124;background:#fff">${node.innerHTML}</div></body></html>`;
+    const clone=node.cloneNode(true);
+    const originals=node.querySelectorAll('img.report-image');
+    for(const [i,img] of Array.from(clone.querySelectorAll('img.report-image')).entries()){
+      // The PNG is self-contained (not an object URL or remote link). Keep an
+      // explicit email-friendly width for editors that discard percentage CSS.
+      const original=originals[i];
+      if(original?.naturalWidth)img.setAttribute('width',String(Math.min(original.naturalWidth,1000)));
+      img.style.cssText='display:block;max-width:100%;height:auto';
+    }
+    const content=node.tagName==='TABLE'?clone.outerHTML:clone.innerHTML;
+    const html=`<html><body><div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#202124;background:#fff">${content}</div></body></html>`;
     const plain=node.innerText;
     if(navigator.clipboard?.write&&window.ClipboardItem){
       try{
@@ -510,7 +556,9 @@
   });
   $('copyReport').addEventListener('click',async()=>{
     if(!state.generated)return;
-    toast(await copyFormattedContent($('reportPreview'))?'Formatted email copied. Check images after pasting into Zoho.':'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
+    const preview=$('reportPreview'),count=preview.querySelectorAll('img.report-image').length;
+    const copied=await copyFormattedContent(preview);
+    toast(copied?`Full formatted email copied${count?' with '+count+' inline screenshot(s)':''}. Paste normally in Zoho and check images.`:'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
   });
   $('copyTable').addEventListener('click',async()=>{
     if(!state.generated)return;
