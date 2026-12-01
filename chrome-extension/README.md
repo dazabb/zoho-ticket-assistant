@@ -56,3 +56,15 @@ Zerto tab active during capture. OK on the icon means frames are ready, not a
 guarantee of full CSV coverage. In the MAU v3.2.5 Monde report, click Import
 captured VPGs and review unique CSV coverage. A new capture or browser/extension
 session reset discards old frames. Zoho ticket autofill behavior is unchanged.
+
+
+## v1.6.9 monthly RPO
+
+In Microsoft Edge, sign in to Zerto Analytics and open Reporting > RPO.
+Select the full calendar month you want, then click the MAU toolbar icon.
+If Edge prompts to allow multiple downloads from Zerto Analytics, select
+Allow. Keep the reporting tab open until the queue finishes.
+
+The panel shows completed downloads, unavailable reports, and the folder
+under Downloads/MAU/Monde-YYYY-MM-RPO. Use Stop to pause and Retry Failed
+or Resume to continue. MAU checks existing downloads before retrying.

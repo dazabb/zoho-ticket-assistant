@@ -1,12 +1,33 @@
-MAU v3.2.5 - Automatic RPO Download and Merge (extension v1.6.5)
+﻿MAU Operation Desk v3.2.5 - Monde monthly RPO downloads
+MAU Zoho Extension v1.6.9
 
-ONE-TIME SETUP (Windows)
-1. Extract this patch locally. Extract MAU-Zoho-Extension-v1.6.5.zip and load the MAU-Zoho-Extension folder at edge://extensions (or chrome://extensions). Prefer replacing files in the existing unpacked folder, then Reload. Do not leave two versions enabled.
-2. Keep PDF Helper in a permanent local folder. Python 3.11+ must already be installed. Run Setup PDF Helper.cmd, paste the installed MAU extension ID from the extensions page. This registers a current-user native messaging host for that ID; no administrator access or external service is used. Do not publish the local helper folder to a public website. Corporate browser policies may block native messaging; contact IT if blocked.
-3. Optional website patch: replace the three reporting files and publish the new extension ZIP alongside them. The previous monthly assembler remains optional, not required for RPO merging.
+Install or update in Microsoft Edge
+1. Extract MAU-Zoho-Extension-v1.6.9.zip.
+2. Copy the contents of MAU-Zoho-Extension into the existing unpacked
+   extension folder and click Reload on its card at edge://extensions.
+   For a first installation, enable Developer mode and use Load unpacked
+   on the extracted folder. Keep one MAU extension enabled.
 
-MONTHLY WORKFLOW
-Open https://analytics.zerto.com/reports/rpo (signed in). Select RPO and the full previous month (Nov 1-30, 2026 for the December 1 run). Click the MAU toolbar icon. If prompted, identify the VPG selector and download icon once. Keep Zerto open and allow automatic downloads if the browser asks. The extension briefly opens the VPG inventory tab, scrolls it, collects Monde VPG names and sites, then returns to RPO to download individual native PDFs. No manual PDF collection or merge. Use the optional CSV checklist on the monthly page if the live inventory scan is unsupported or the historical list differs.
-The helper reads only completed files in MAU/Monde-YYYY-MM-RPO under your browser download folder and verifies each report identity and full date range before producing VPGs Report November 2026.pdf (or the selected month). Output is in the browser download folder; if a file already exists, a numbered copy is saved. Missing, invalid or wrong-month reports prevent a complete output; click MAU again to retry.
+Download monthly reports
+1. Open Zerto Analytics, choose Reporting > RPO, and select a full calendar month.
+2. Click the MAU toolbar icon. If Edge asks, allow multiple downloads
+   from analytics.zerto.com. Keep the Reporting tab open.
+3. Find the original PDFs under Downloads/MAU/Monde-YYYY-MM-RPO.
+   Use Stop to pause. Use Retry Failed or Resume to continue.
 
-TESTED: JS syntax, Python native message protocol, actual October PDF merge including continuation pages and invalid/missing report rejection. Live Zerto selectors, Windows registration and browser download behavior not tested. Live inventory represents currently listed VPGs, not necessarily VPGs removed during the month.
+Applying the website patch
+Copy the files into the corresponding paths in the MAU site checkout,
+including MAU-Zoho-Extension-v1.6.9.zip in the site root. The homepage and
+Monde reporting pages link to this archive. The optional local server can
+serve the updated download. Deploy the changed site files through the
+existing GitHub Pages workflow to update the public site.
+
+Live verification in Microsoft Edge
+- November 2026: 53 of 53 original RPO History PDFs verified.
+- October 2026: 53 of 53 original RPO History PDFs verified after
+  recovering one stale report by reloading its selected Zerto page.
+- The audit matched the VPG and month inside each PDF and confirmed
+  unique VPG IDs within each month. October included a continuation
+  page with SLA breach details.
+- Stop, resume, retry and duplicate prevention were exercised using
+  the signed-in Zerto session.

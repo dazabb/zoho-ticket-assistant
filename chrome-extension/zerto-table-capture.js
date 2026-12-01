@@ -39,7 +39,7 @@
       scroll=hit||document.documentElement;
       if(scroll===document.documentElement)throw Error('Could not identify the VPG table scroll container. Use manual screenshot capture.');
     }
-    return {header,rc,nc,scroll};
+    const ps=exact("Protected Site").find(e=>Math.abs(rect(e).top-rr.top)<22&&rect(e).left<rr.left); return {header,rc,nc,scroll,sourceCell:ps?headerCell(ps):null};
   }
   function nameFromRow(row, nc, y){
     const n=rect(nc);let list=Array.from(row.querySelectorAll('a, [role="link"], [title], [aria-label], span, div, td')).filter(e=>{const b=rect(e);return visible(e)&&b.left>=n.left-5&&b.left<n.right-4&&(e.matches('a,[role="link"]')||b.right<=n.right+12)&&b.top<=y+5&&b.bottom>=y-5&&clean(e.textContent);});
@@ -49,7 +49,7 @@
   }
   function snapshot(){
     if(!job||!job.scroll.isConnected)throw Error('The VPG table changed. Start a new capture.');
-    const {header,rc,nc}=locate();const b=rect(job.scroll),r=rect(rc);const top=Math.max(header.bottom,b.top,0),bottom=Math.min(innerHeight,b.bottom-((job.scroll.offsetHeight-job.scroll.clientHeight)>4?2:0));
+    const {header,rc,nc,sourceCell}=locate();const b=rect(job.scroll),r=rect(rc);const top=Math.max(header.bottom,b.top,0),bottom=Math.min(innerHeight,b.bottom-((job.scroll.offsetHeight-job.scroll.clientHeight)>4?2:0));
     const rows=[];for(const e of leaves()){
       const site=canon(e.textContent);if(!site)continue;const q=rect(e);if(q.left<r.left-4||q.left>=r.right-4||q.right>r.right+6||q.bottom<=top||q.top>=bottom)continue;
       const y=(q.top+q.bottom)/2;let row=null;
@@ -58,7 +58,8 @@
       if(!row)continue;
       const rb=rect(row);if(rb.top<top-0.6||rb.bottom>bottom+0.6)continue;
       const name=nameFromRow(row,nc,y);if(!name)continue;
-      const entry={name,site,top:Math.max(top,rb.top),bottom:Math.min(bottom,rb.bottom),position:Math.round(job.scroll.scrollTop+rb.top-b.top)};
+      const source=sourceCell ? leaves().filter(el=>row.contains(el)&&/^monde-[a-z0-9-]+$/i.test(clean(el.textContent))).find(el=>{const z=rect(el),c=rect(sourceCell);return z.left>=c.left-4&&z.left<c.right-4&&z.right<=c.right+6;}) : null;
+      const entry={name,site,source:source?clean(source.textContent):'',top:Math.max(top,rb.top),bottom:Math.min(bottom,rb.bottom),position:Math.round(job.scroll.scrollTop+rb.top-b.top)};
       if(!rows.some(x=>Math.abs(x.top-entry.top)<2&&x.site===site))rows.push(entry);
     }
     rows.sort((a,b)=>a.top-b.top);

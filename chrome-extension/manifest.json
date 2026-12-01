@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "MAU Operation Desk - Zoho Autofill",
-  "version": "1.6.4",
+  "version": "1.6.9",
   "description": "MAU Zoho autofill, Zerto VPG capture and monthly RPO downloads.",
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "content_scripts": [
     {
@@ -61,7 +62,8 @@
   "host_permissions": [
     "https://helpcenter.amti.com.ph/*",
     "https://*.zoho.com/*",
-    "https://*.zoho.com.ph/*"
+    "https://*.zoho.com.ph/*",
+    "https://analytics.zerto.com/*"
   ],
   "action": {
     "default_title": "MAU: capture VPGs or download RPO reports"

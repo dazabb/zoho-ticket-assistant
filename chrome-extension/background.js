@@ -1,4 +1,5 @@
-importScripts("zerto-rpo-worker.js", "zerto-capture-worker.js");
+import "./zerto-rpo-worker.js";
+import "./zerto-capture-worker.js";
 (function () {
   "use strict";
 

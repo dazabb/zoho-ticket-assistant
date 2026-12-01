@@ -1,18 +1,166 @@
-/* Monthly queue: exact CSV inventory, no customer data sent to a server. */
-(function(root){'use strict';
-const norm=s=>String(s??'').replace(/\s+/g,' ').trim().toLowerCase();
-const siteNames=['MONDE-MAKATI','MONDE-AWS','MONDE-MK2','MONDE-MK2-2','MONDE-LenovoSTR'];
-function csv(text){let rows=[],row=[],v='',q=false;for(let i=0;i<text.length;i++){let c=text[i];if(c==='"'){if(q&&text[i+1]==='"'){v+='"';i++;}else q=!q;}else if(c===','&&!q){row.push(v);v='';}else if((c==='\n'||c==='\r')&&!q){if(c==='\r'&&text[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))rows.push(row);row=[];v='';}else v+=c;}if(q)throw Error('CSV has an unclosed quote.');row.push(v);if(row.some(x=>x.trim()))rows.push(row);return rows;}
-function inventory(text){let rows=csv(text.replace(/^\ufeff/,''));let h=rows.shift()?.map(norm)||[],ni=h.indexOf('vpg name'),pi=h.indexOf('protected site'),ri=h.indexOf('recovery site');if([ni,pi,ri].includes(-1))throw Error('Use the VPG Export CSV with VPG Name, Protected Site and Recovery Site.');let out=[],seen=new Set();for(const r of rows){const name=(r[ni]||'').trim(),source=(r[pi]||'').trim(),site=siteNames.find(s=>norm(s)===norm(r[ri]));if(!name||!site||!/^monde-/i.test(source))continue;const key=[name,source,site].map(norm).join('\u0000');if(seen.has(key))continue;seen.add(key);out.push({name,source,site});}if(!out.length)throw Error('No Monde VPGs found.');if(out.length>300)throw Error('Unexpected inventory size.');return out.sort((a,b)=>siteNames.indexOf(a.site)-siteNames.indexOf(b.site)||a.name.localeCompare(b.name));}
-root.MauMonthly={norm,csv,inventory,siteNames};if(typeof document==='undefined')return;
-const $=id=>document.getElementById(id);let expected=[],job=null;
-const now=new Date();now.setDate(1);now.setMonth(now.getMonth()-1);$('month').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-function bridge(action,payload={}){return new Promise((resolve,reject)=>{let id=crypto.randomUUID(),timer;function stop(){clearTimeout(timer);window.removeEventListener('message',receive);}function receive(e){if(e.source!==window||e.origin!==location.origin||e.data?.type!=='mau:rpo-response'||e.data.id!==id)return;stop();e.data.response?.ok?resolve(e.data.response):reject(Error(e.data.response?.error||'Extension error.'));}window.addEventListener('message',receive);timer=setTimeout(()=>{stop();reject(Error('Install or reload MAU extension v1.6.7, then refresh.'));},5000);window.postMessage({type:'mau:rpo-request',action,id,payload},location.origin==='null'?'*':location.origin);});}
-function message(text,bad=false){$('message').textContent=text;$('message').className=bad?'bad':'good';}
-function render(j){job=j;const entries=j?.entries||expected.map(x=>({...x,state:'queued'}));const done=entries.filter(x=>x.state==='done').length;$('progress').max=Math.max(1,entries.length);$('progress').value=done;$('progressText').textContent=j?`${j.month} — ${done} / ${entries.length} downloaded${j.running?' · Downloading…':done===entries.length?' · Done — Downloads/MAU/Monde-'+j.month+'-RPO'+(j.discoveryOnly?' · Compare with VPG CSV':''):''}`:`${entries.length} VPGs ready`;$('sites').replaceChildren();for(let site of siteNames){const rs=entries.filter(x=>x.site===site);if(!rs.length)continue;const tr=document.createElement('tr');for(let val of [site,`${rs.filter(x=>x.state==='done').length} / ${rs.length}`]){const td=document.createElement('td');td.textContent=val;tr.append(td);}$('sites').append(tr);}const missing=entries.filter(x=>x.state==='error');$('problems').hidden=!missing.length;$('problemText').textContent=missing.map(x=>`${x.name} — ${x.error}`).join('\n');$('checklist').disabled=!j;$('prepare').disabled=!expected.length||!!j?.running;}
-$('vpg').addEventListener('change',async()=>{try{expected=inventory(await $('vpg').files[0].text());$('inventory').textContent=`${expected.length} unique Monde VPGs`;if(!job?.running)render(null);message('');}catch(e){expected=[];$('inventory').textContent=e.message;render(job);}});
-$('prepare').onclick=async()=>{try{if(!/^\d{4}-\d{2}$/.test($('month').value))throw Error('Choose a month.');const r=await bridge('prepare',{month:$('month').value,entries:expected});render(r.job);message('Ready. Open Zerto RPO, set the reporting month and click MAU.');}catch(e){message(e.message,true);}};
-async function refresh(show=false){try{const r=await bridge('status');if(r.job){if(!expected.length)$('month').value=r.job.month;render(r.job);}else if(show)message('No prepared queue.');}catch(e){if(show)message(e.message,true);}}
-$('refresh').onclick=()=>refresh(true);$('checklist').onclick=()=>{if(!job)return;const b=new Blob([JSON.stringify({month:job.month,entries:job.entries},null,2)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=`Monde-${job.month}-checklist.json`;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);};
-window.addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='MAU_APPEARANCE')document.body.classList.toggle('dark',!!e.data.dark||e.data.theme==='dark');});refresh();setInterval(()=>{if(!document.hidden)refresh();},2500);
-})(typeof window!=='undefined'?window:globalThis);
+﻿/* Optional local CSV comparison and the live extension download status. */
+(function (root) {
+  'use strict';
+  const norm = value => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const entryKey = entry => [entry.name, entry.source, entry.site].map(norm).join('\0');
+
+  function csv(text) {
+    const rows = [];
+    let row = [];
+    let value = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const character = text[i];
+      if (character === '"') {
+        if (quoted && text[i + 1] === '"') {
+          value += '"';
+          i++;
+        } else quoted = !quoted;
+      } else if (character === ',' && !quoted) {
+        row.push(value);
+        value = '';
+      } else if ((character === '\n' || character === '\r') && !quoted) {
+        if (character === '\r' && text[i + 1] === '\n') i++;
+        row.push(value);
+        if (row.some(cell => cell.trim())) rows.push(row);
+        row = [];
+        value = '';
+      } else value += character;
+    }
+    if (quoted) throw Error('CSV has an unclosed quote.');
+    row.push(value);
+    if (row.some(cell => cell.trim())) rows.push(row);
+    return rows;
+  }
+
+  function inventory(text) {
+    const rows = csv(text.replace(/^\ufeff/, ''));
+    const headings = rows.shift()?.map(norm) || [];
+    const columns = ['vpg name', 'protected site', 'recovery site'].map(heading => headings.indexOf(heading));
+    if (columns.includes(-1)) throw Error('Use the VPG Export CSV with VPG Name, Protected Site and Recovery Site.');
+    const entries = new Map();
+    for (const row of rows) {
+      const [name, source, site] = columns.map(index => row[index]?.trim() || '');
+      if (name && [source, site].every(value => /^monde(?:[-_\s]|$)/i.test(value))) {
+        const entry = { name, source, site };
+        entries.set(entryKey(entry), entry);
+      }
+    }
+    if (!entries.size) throw Error('No Monde site pairs found in this CSV.');
+    return [...entries.values()].sort((a, b) => a.site.localeCompare(b.site) || a.name.localeCompare(b.name));
+  }
+
+  root.MauMonthly = { norm, csv, inventory };
+  if (typeof document === 'undefined') return;
+  const element = id => document.getElementById(id);
+  let expected = [];
+  let job = null;
+
+  function requestStatus() {
+    return new Promise((resolve, reject) => {
+      const id = crypto.randomUUID();
+      function cleanup() {
+        clearTimeout(timer);
+        window.removeEventListener('message', receive);
+      }
+      function receive(event) {
+        if (event.source !== window || event.origin !== location.origin ||
+            event.data?.type !== 'mau:rpo-response' || event.data.id !== id) return;
+        cleanup();
+        const response = event.data.response;
+        if (response?.ok) resolve(response.job);
+        else reject(Error(response?.error || 'Extension error.'));
+      }
+      window.addEventListener('message', receive);
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(Error('Install or reload MAU extension v1.6.9, then refresh.'));
+      }, 5000);
+      window.postMessage({ type: 'mau:rpo-request', action: 'status', id }, location.origin === 'null' ? '*' : location.origin);
+    });
+  }
+
+  function message(text, bad = false) {
+    element('message').textContent = text;
+    element('message').className = bad ? 'bad' : 'good';
+  }
+
+  function render(current) {
+    job = current;
+    const entries = job?.entries || [];
+    const done = entries.filter(entry => entry.state === 'done').length;
+    const issues = entries.filter(entry => entry.state === 'error').concat(job?.unresolved || []);
+    const complete = entries.length > 0 && done === entries.length && !issues.length;
+    const status = job?.running ? 'Downloading…' : complete ? 'Complete' : 'Incomplete';
+    const progress = element('progress');
+    progress.max = Math.max(1, entries.length);
+    progress.value = done;
+    element('month').value = job?.month || '';
+    element('progressText').textContent = job
+      ? job.month + ' · ' + done + ' / ' + entries.length + ' downloaded · ' + status
+      : 'No download queue yet.';
+    const sites = element('sites');
+    sites.replaceChildren();
+    for (const site of [...new Set(entries.map(entry => entry.site).filter(Boolean))].sort()) {
+      const matches = entries.filter(entry => entry.site === site);
+      const row = sites.insertRow();
+      row.insertCell().textContent = site;
+      row.insertCell().textContent = matches.filter(entry => entry.state === 'done').length + ' / ' + matches.length;
+    }
+    element('problems').hidden = !issues.length;
+    element('problemText').textContent = issues.map(entry => entry.name + ' — ' + entry.error).join('\n');
+    element('checklist').disabled = !job;
+    element('prepare').disabled = !job || !expected.length;
+  }
+
+  element('vpg').addEventListener('change', async () => {
+    try {
+      const file = element('vpg').files[0];
+      expected = file ? inventory(await file.text()) : [];
+      element('inventory').textContent = expected.length ? expected.length + ' VPGs from Monde site pairs in the CSV.' : '';
+      message('');
+    } catch (error) {
+      expected = [];
+      message(error.message, true);
+    }
+    render(job);
+  });
+
+  element('prepare').onclick = () => {
+    if (!job || !expected.length) return;
+    const live = new Set(job.entries.map(entryKey));
+    const listed = new Set(expected.map(entryKey));
+    const missing = expected.filter(entry => !live.has(entryKey(entry)));
+    const added = job.entries.filter(entry => !listed.has(entryKey(entry)));
+    const differences = [...missing.map(entry => 'Only in CSV — ' + entry.name),
+      ...added.map(entry => 'Only in live inventory — ' + entry.name)];
+    message(differences.join('\n') || 'The CSV and live inventory match.', Boolean(differences.length));
+  };
+
+  async function refresh(show = false) {
+    try {
+      render(await requestStatus());
+      if (show && !job) message('Start a download from Zerto Reporting.');
+    } catch (error) {
+      if (show) message(error.message, true);
+    }
+  }
+  element('refresh').onclick = () => refresh(true);
+  element('checklist').onclick = () => {
+    if (!job) return;
+    const contents = { month: job.month, entries: job.entries, unresolved: job.unresolved || [] };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(contents, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Monde-' + job.month + '-checklist.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+  window.addEventListener('message', event => {
+    if (event.source === window.parent && event.data?.type === 'MAU_APPEARANCE') {
+      document.body.classList.toggle('dark', Boolean(event.data.dark || event.data.theme === 'dark'));
+    }
+  });
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 3000);
+})(typeof window !== 'undefined' ? window : globalThis);
