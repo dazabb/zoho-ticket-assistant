@@ -22,6 +22,7 @@
   }
   async function clear(){const items=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.keys(items).filter(k=>k.startsWith(PREFIX)));}
   chrome.action.onClicked.addListener(async tab=>{
+    if(await globalThis.MauRpoStart?.(tab))return;
     if(running)return; if(!tab.id||!/^https:\/\//i.test(tab.url||'')){await setBadge('!','Open the HTTPS Zerto VPG page, then click MAU.');return;}
     running=true;captureTab=tab;interrupted=false;let meta=null,started=false;
     try{

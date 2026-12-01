@@ -104,13 +104,13 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
 </head>
 <body>
 <div class="page">
-  <header class="hero"><div><h1>Monde Nissin Report</h1></div></header>
+  <header class="hero"><div><h1>Monde Nissin Report</h1></div><a class="btn" href="monde-monthly.html">Monthly report</a></header>
   <div class="top-grid">
     <section class="card"><div class="heading"><h2>1. Upload CSV files</h2></div><div class="file-grid">
        <label class="drop" id="vpgDrop"><span class="symbol" id="vpgSymbol">↑</span><strong>VPG Export.csv</strong><small id="vpgFileLabel">Choose VPG file</small><input type="file" id="vpgInput" accept=".csv,text/csv" aria-label="Upload VPG Export.csv"></label>
        <label class="drop" id="alertDrop"><span class="symbol" id="alertSymbol">↑</span><strong>Monitoring Alert.csv</strong><small id="alertFileLabel">Choose alerts file</small><input type="file" id="alertInput" accept=".csv,text/csv" aria-label="Upload Monitoring Alert.csv"></label>
     </div></section>
-    <section class="card"><div class="heading"><h2>2. Generate</h2></div><div class="controls"><div><label class="field-label" for="reportDate">Report date</label><input class="date-input" id="reportDate" type="date"></div><button class="btn primary wide" id="generateBtn" disabled>Generate report</button><div id="sourceStatus" class="info">Upload both files.</div></div></section>
+    <section class="card"><div class="heading"><h2>Generate</h2></div><div class="controls"><div><label class="field-label" for="reportDate">Report date</label><input class="date-input" id="reportDate" type="date"></div><button class="btn primary wide" id="generateBtn" disabled>Generate report</button><div id="sourceStatus" class="info">Upload both files.</div></div></section>
   </div>
   <section class="card recipient-card"><div class="mail-recipients"><div class="heading"><h2>Recipients</h2><span id="recipientsStatus" class="mini"></span></div>
   <div class="recipients-row"><label class="field-label" for="recipientTo">To</label><textarea id="recipientTo" rows="2" spellcheck="false" aria-label="Email recipients To"></textarea><button class="btn" id="copyTo" type="button">Copy To</button></div>
@@ -119,33 +119,28 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
  </div></section>
   <details class="results hidden" id="results"><summary>View VPG details</summary><div class="results-content"><div class="heading"><h2>VPG status</h2></div><div class="numbers">
    <div class="stat"><span>Total VPGs</span><strong id="countTotal">—</strong></div><div class="stat green"><span>Healthy</span><strong id="countGreen">—</strong></div><div class="stat amber"><span>Warning</span><strong id="countYellow">—</strong></div><div class="stat red"><span>Error</span><strong id="countRed">—</strong></div>
-  </div><div class="section"><div class="heading"><h2>Recovery sites</h2></div><div class="site-grid" id="siteGrid"></div></div><details class="details"><summary id="alertToggle">Review monitoring alerts</summary><div class="details-body"><div id="alertList" class="alert-list"></div><div id="zvmAlerts" class="alert-list" style="margin-top:12px"></div></div></details>
+  </div><div class="section"><div class="heading"><h2>Recovery sites</h2></div><div class="site-grid" id="siteGrid"></div></div><details class="details"><summary id="alertToggle">Monitoring alerts</summary><div class="details-body"><div id="alertList" class="alert-list"></div><div id="zvmAlerts" class="alert-list" style="margin-top:12px"></div></div></details>
 
   </div></details>
   <section class="card capture-panel" id="capturePanel" hidden>
-    <div class="heading"><div><h2>Optional · Recovery site screenshots</h2><p>Use Edge screenshot (Ctrl+Shift+S). Sort the VPG table by Recovery Site and keep the standard column headers visible.</p></div></div>
-    <div class="info">Paste a full capture or multiple captures, or upload files if preferred. MAU splits the table into recovery-site images locally. Review the crops and compare detected row counts with the CSV before applying. New reviewed crops append to previously applied images; remove duplicates if necessary. Scroll inside Zerto and capture any rows that Edge does not include.</div>
-    <div class="capture-item" style="margin:12px 0">
-      <h3 style="margin:0 0 6px">Auto Scroll &amp; Capture All VPGs</h3>
-      <p class="mini">Install <a href="../MAU-Zoho-Extension-v1.6.3.zip" download>MAU extension v1.6.3</a>. Open Zerto VPGs, search <b>monde</b>, sort by Recovery Site, then click the MAU extension icon in the browser toolbar. Keep the Zerto tab active until the icon says <b>OK</b>. Return here and import the captured rows.</p>
-      <div class="capture-actions"><button class="btn primary" id="importAutoVpg" type="button">Import captured VPGs</button><button class="btn" id="checkAutoVpg" type="button">Check capture status</button></div>
-      <p class="mini" id="autoVpgStatus" role="status" aria-live="polite">No capture imported. Captures stay in the browser and are cleared when the extension session ends.</p>
-    </div>
-    <label for="capturePaste" class="field-label">Paste Edge screenshots</label>
-    <textarea id="capturePaste" class="capture-paste" rows="2" spellcheck="false" aria-describedby="capturePasteHelp" placeholder="Click here and press Ctrl + V to paste a screenshot. Repeat for each capture."></textarea>
-    <p class="mini" id="capturePasteHelp">Images are processed locally. Paste each screenshot in turn; crops are queued automatically. Review the site labels before generating the email.</p>
-    <div class="capture-actions"><label for="captureFiles" class="field-label" style="margin:0">Full VPG screenshot(s)</label><input type="file" id="captureFiles" accept="image/png,image/jpeg,image/webp" multiple><button type="button" class="btn" id="clearCrops">Clear pending crops</button></div>
-    <div id="captureStatus" class="mini" role="status" aria-live="polite">No automatic crops yet.</div>
-    <div id="captureReview" class="capture-review"></div>
-    <div id="captureCounts" class="capture-counts"></div>
-    <div class="capture-actions"><label class="mini"><input type="checkbox" id="confirmCrops"> I reviewed the site labels, completeness and any overlaps.</label><button type="button" class="btn primary" id="applyCrops" disabled>Use reviewed crops in email</button></div>
-    <div id="appliedImages" class="capture-review"></div>
-    <details class="screens"><summary>Manual screenshots by site (fallback)</summary><p class="mini">Add or replace images for any individual recovery site. Multiple files per site are supported.</p><div class="screens-grid" id="screenshotInputs"></div></details>
+    <div class="heading"><h2>2. Screenshots (optional)</h2><a class="mini" href="../MAU-Zoho-Extension-v1.6.4.zip" download>Get extension</a></div>
+    <div class="capture-actions"><button class="btn primary" id="importAutoVpg" type="button">Import captured VPGs</button><button type="button" class="btn" id="clearCrops">Clear screenshots</button></div>
+    <p class="mini" id="autoVpgStatus" role="status" aria-live="polite">Click MAU in Zerto, then import here.</p>
+    <label for="capturePaste" class="field-label">Or paste screenshots</label>
+    <textarea id="capturePaste" class="capture-paste" rows="2" spellcheck="false" placeholder="Ctrl + V"></textarea>
+    <div class="capture-actions"><input type="file" id="captureFiles" aria-label="Upload screenshots" accept="image/png,image/jpeg,image/webp" multiple></div>
+    <div id="captureStatus" class="mini" role="status" aria-live="polite"></div>
+    <div id="captureCounts" class="capture-counts" role="status"></div>
+    <details class="screens" id="manageImages"><summary>Manage screenshots</summary>
+      <div id="captureReview" class="capture-review"></div>
+      <div id="appliedImages" class="capture-review"></div>
+      <details class="screens"><summary>Add by site</summary><div class="screens-grid" id="screenshotInputs"></div></details>
+    </details>
   </section>
   <section class="card report-card" id="reportCard" hidden><div class="heading"><h2>3. Email</h2></div><div class="toolbar"><span class="copy-tip" id="reportHint"></span><div class="toolbar-btns"><button id="copySubject" class="btn" disabled>Copy subject</button><button id="copyTable" class="btn" disabled>Copy table</button><button id="copyReport" class="btn primary" disabled>Copy full email + images</button></div></div><div class="subject" id="reportSubject"><b>Subject:</b> —</div><div class="preview" id="reportPreview"></div></section>
   
 </div><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="monde-screenshot.js?v=3.2.5-site-paste-2"></script>
 <script src="monde-auto-capture.js?v=3.2.5-auto-vpg-1"></script>
-<script src="monde.js?v=3.2.5-auto-vpg-1"></script>
+<script src="monde.js?v=3.2.5-simple-capture-1"></script>
 </body></html>

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "MAU Operation Desk - Zoho Autofill",
-  "version": "1.6.3",
-  "description": "MAU Zoho ticket autofill and user-triggered Zerto VPG scrolling capture.",
+  "version": "1.6.4",
+  "description": "MAU Zoho autofill, Zerto VPG capture and monthly RPO downloads.",
   "background": {
     "service_worker": "background.js"
   },
@@ -36,13 +36,27 @@
       ],
       "run_at": "document_idle",
       "all_frames": true
+    },
+    {
+      "matches": [
+        "https://dazabb.github.io/zoho-ticket-assistant/reporting/monde-monthly.html*",
+        "http://localhost:3000/reporting/monde-monthly.html*",
+        "http://127.0.0.1:3000/reporting/monde-monthly.html*",
+        "file:///*/reporting/monde-monthly.html*"
+      ],
+      "js": [
+        "zerto-monthly-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "permissions": [
     "tabs",
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "downloads"
   ],
   "host_permissions": [
     "https://helpcenter.amti.com.ph/*",
@@ -50,6 +64,6 @@
     "https://*.zoho.com.ph/*"
   ],
   "action": {
-    "default_title": "MAU: click on Zerto VPG tab to capture all rows"
+    "default_title": "MAU: capture VPGs or download RPO reports"
   }
 }

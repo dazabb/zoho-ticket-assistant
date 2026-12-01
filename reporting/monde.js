@@ -233,9 +233,9 @@
     renderAppliedImages();
     $('alertList').innerHTML=currentVpgAlerts().map(a=>alertItem(a)).join('')||'<div class="empty">No Red or Yellow VPGs in the imported VPG file.</div>';
     const others=(state.alerts||[]).filter(a=>a.entity!=='VPG');
-    $('zvmAlerts').innerHTML=others.length?`<div class="mini"><b>Additional monitoring alerts (${others.length})</b> — review separately; these are not included in the VPG alert summary.</div>`+others.map(a=>alertItem(a)).join(''):'';
+    $('zvmAlerts').innerHTML=others.length?`<div class="mini"><b>Additional monitoring alerts (${others.length})</b> — not included in the VPG summary.</div>`+others.map(a=>alertItem(a)).join(''):'';
     const current=currentVpgAlerts();
-    $('alertToggle').textContent=`Review VPG alerts — ${current.length} affected VPG${current.length===1?'':'s'}`;
+    $('alertToggle').textContent=`VPG alerts — ${current.length} affected VPG${current.length===1?'':'s'}`;
     const warnings=[];
     if(!state.alerts)warnings.push('Monitoring Alert.csv is still needed.');
     if(state.alertInvalidDates.length)warnings.push(`${state.alertInvalidDates.length} VPG alert(s) have unrecognized Started dates and were excluded from latest-alert matching.`);
@@ -247,7 +247,7 @@
     const unmatched=(state.alerts||[]).filter(a=>a.entity==='VPG'&&!alertVpg(a));
     if(unmatched.length)warnings.push(`${unmatched.length} VPG alert(s) could not be matched to the VPG export.`);
     if(state.vpgs.some(r=>Number.isFinite(r.rpo)&&r.rpo>60))warnings.push('Some Actual RPO values exceed 60 seconds.');
-    if(others.length)warnings.push(`${others.length} additional ZVM alerts require separate review.`);
+    if(others.length)warnings.push(`${others.length} additional ZVM alerts.`);
     $('sourceStatus').className='info '+(warnings.length?'warn':complete?'ok':'');
     $('sourceStatus').textContent=complete?(warnings.length?'Check alerts: '+warnings.join(' '):'Files ready.'):'Upload Monitoring Alert.csv.';
   }
@@ -277,19 +277,31 @@
   }
   function renderCounts(){
     const {expected,actual,manual}=countReview();
-    $('captureCounts').innerHTML=(state.crops.length||sites().some(site=>state.images[site]?.length))?'<div class="mini"><b>Applied + pending automatic crops vs. VPG CSV</b></div>'+Object.entries(expected).map(([site,n])=>{
-      const count=actual[site]||0;return `<div><b>${escapeHtml(site)}</b>: ${count} / ${n} CSV rows${manual.has(site)?' — manual image(s) also attached; check coverage':count===n?' — count matches':count>n?' — possible overlapping captures':' — incomplete or not uploaded'}</div>`;
-    }).join('')+'<div class="mini">Matching counts are not proof of unique rows. Review repeated/overlapping captures before applying.</div>':'';
-    $('applyCrops').disabled=state.cropBusy||!state.crops.length||state.crops.some(g=>!sites().includes(g.site))||!$('confirmCrops').checked;
+    const hasImages=state.crops.length||sites().some(site=>state.images[site]?.length);
+    const total=Object.values(expected).reduce((a,b)=>a+b,0), count=Object.values(actual).reduce((a,b)=>a+b,0);
+    const missing=Object.entries(expected).filter(([site,n])=>!manual.has(site)&&(actual[site]||0)<n).map(([site])=>site);
+    const excess=Object.entries(expected).some(([site,n])=>(actual[site]||0)>n);
+    const text=hasImages?`${count} / ${total} rows captured.${manual.size?' Manual images added.':''}${missing.length?' Missing rows: '+missing.join(', ')+'.':''}${excess?' Possible overlapping screenshots.':''}`:'';
+    $('captureCounts').textContent=text;
+    if(state.crops.length)$('captureCounts').textContent+=' Some images need a site label; unassigned images are not included.';
+  }
+  function attachDetectedCrops(){
+    const keep=[];
+    for(const g of state.crops){
+      if(!sites().includes(g.site)){keep.push(g);continue;}
+      const list=state.images[g.site]??=[];
+      if(!list.some(img=>img.data===g.data))list.push({data:g.data,count:g.count});
+    }
+    state.crops=keep;
   }
   function renderCrops(){
     $('captureFiles').disabled=false;
     $('importAutoVpg').disabled=state.cropBusy;
-    $('captureStatus').textContent=state.cropBusy?'Splitting screenshots…':state.cropMessages.join(' ')||(state.crops.length?`${state.crops.length} crop(s) ready for review.`:'No automatic crops yet.');
-    $('captureReview').innerHTML=state.crops.map((g,i)=>`<div class="capture-item"><p><b>Crop ${i+1}</b> · ${g.count} row${g.count===1?'':'s'} · ${escapeHtml(g.file)}</p><label class="field-label" for="cropSite${i}">Recovery Site${g.site?' (detected)':' (choose manually)'}</label><select id="cropSite${i}" data-index="${i}"><option value="">Choose site</option>${sites().map(site=>`<option value="${escapeHtml(site)}"${site===g.site?' selected':''}>${escapeHtml(site)}</option>`).join('')}</select><img alt="Review screenshot crop ${i+1}" src="${g.data}"><div class="capture-actions"><button type="button" class="btn" data-view="${i}">View full crop</button><button type="button" class="btn" data-remove="${i}">Remove</button></div></div>`).join('');
-    $('captureReview').querySelectorAll('select').forEach(el=>{el.disabled=state.cropBusy;el.addEventListener('change',()=>{state.crops[+el.dataset.index].site=el.value;$('confirmCrops').checked=false;renderCounts();});});
-    $('captureReview').querySelectorAll('[data-remove]').forEach(el=>el.addEventListener('click',()=>{state.crops.splice(+el.dataset.remove,1);$('confirmCrops').checked=false;renderCrops();}));
-    $('captureReview').querySelectorAll('[data-view]').forEach(el=>el.addEventListener('click',()=>viewImage(state.crops[+el.dataset.view].data)));
+    $('generateBtn').disabled=state.cropBusy||!state.vpgs||!state.alerts;
+    $('captureStatus').textContent=state.cropBusy?'Adding screenshots…':state.cropMessages.join(' ');
+    $('captureReview').innerHTML=state.crops.map((g,i)=>`<div class="capture-item"><label class="field-label" for="cropSite${i}">Choose recovery site</label><select id="cropSite${i}" data-index="${i}"><option value="">Choose site</option>${sites().map(site=>`<option value="${escapeHtml(site)}">${escapeHtml(site)}</option>`).join('')}</select><img alt="Unassigned screenshot" src="${g.data}"><button type="button" class="btn" data-remove="${i}">Remove</button></div>`).join('');
+    $('captureReview').querySelectorAll('select').forEach(el=>{el.disabled=state.cropBusy;el.addEventListener('change',()=>{state.crops[+el.dataset.index].site=el.value;attachDetectedCrops();markDirty();renderCrops();renderAppliedImages();});});
+    $('captureReview').querySelectorAll('[data-remove]').forEach(el=>el.addEventListener('click',()=>{state.crops.splice(+el.dataset.remove,1);renderCrops();}));
     renderCounts();
   }
   function viewImage(data){
@@ -301,7 +313,6 @@
     if(!files.length)return;
     if(!state.vpgs){toast('Upload the VPG CSV before adding screenshots.');return;}
     state.cropQueue.push(...files);
-    $('confirmCrops').checked=false;
     markDirty();
     if(!state.cropBusy)void processCaptures();
     else toast(`${files.length} screenshot(s) queued.`);
@@ -314,12 +325,12 @@
         try{
           const c=await imageCanvas(file);if(epoch!==state.cropEpoch)return;
           const result=window.MondeScreenshot.split(c,sites());if(epoch!==state.cropEpoch)return;
-          const groups=result.groups.map(g=>({...g,site:sites().includes(g.site)?g.site:'',file:file.name}));state.crops.push(...groups);
-          state.cropMessages.push(`${file.name}: ${result.rows} complete rows in ${groups.length} crop(s).${result.partial?' '+result.partial+' clipped/partial row boundary(s) skipped; capture these again.':''}`);
+          const groups=result.groups.map(g=>({...g,site:sites().includes(g.site)?g.site:'',file:file.name}));state.crops.push(...groups);attachDetectedCrops();
+          if(result.partial)state.cropMessages.push('Some clipped rows were skipped.');
         }catch(err){if(epoch!==state.cropEpoch)return;state.cropMessages.push(`${file.name}: ${err.message}`);}
         await new Promise(resolve=>setTimeout(resolve,0));
       }
-    }finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();}}
+    }finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();renderAppliedImages();}}
   }
   // The extension is user-triggered in the Zerto tab. Import into this frame
   // only on explicit request; never send the CSV or screenshots to a server.
@@ -333,25 +344,22 @@
     });
   }
   const autoStatus=message=>$('autoVpgStatus').textContent=message;
-  function describeCapture(result){const m=result.meta;if(!m)return result.lastError||'No capture yet. Click the MAU extension icon in the Zerto VPG tab.';
-    return `${m.status==='running'?'Capturing':m.status==='ready'?'Capture ready':m.status==='partial'?'Partial capture':'Capture failed'} · ${m.frames} frame(s), ${m.rows} observed rows. ${m.created?'Captured '+new Date(m.created).toLocaleString()+'. ':''}${[...(m.warnings||[]),m.error||'',result.lastError||''].filter(Boolean).join(' ')}`;}
-  $('checkAutoVpg').addEventListener('click',async()=>{try{autoStatus('Checking extension…');autoStatus(describeCapture(await captureRequest('mauVpgCaptureStatus')));}catch(e){autoStatus(e.message);}});
+  function describeCapture(result){const m=result.meta;if(!m)return result.lastError||'No capture yet. Click MAU in Zerto.';return m.status==='running'?'Capture still running.':m.status==='ready'?'Capture ready.':m.status==='partial'?'Partial capture.':m.error||'Capture failed.';}
   $('importAutoVpg').addEventListener('click',async()=>{
     if(!state.vpgs||state.cropBusy){toast('Upload the VPG CSV first and wait for current screenshot processing.');return;}
-    if((state.crops.length||Object.values(state.images).some(a=>a.length))&&!window.confirm('Replace the current screenshot set with the automatically captured, CSV-matched rows? You can add manual screenshots afterward.'))return;
     const epoch=state.cropEpoch;state.cropBusy=true;renderCrops();$('importAutoVpg').disabled=true;
     try{
       autoStatus('Checking capture…');const result=await captureRequest('mauVpgCaptureStatus');const meta=result.meta;
       if(!meta||!['ready','partial'].includes(meta.status)||!meta.frames)throw Error(describeCapture(result));
       if(meta.frames>60)throw Error('Invalid capture frame count.');
-      if(meta.created&&Date.now()-meta.created>4*3600000&&!window.confirm('This capture is more than four hours old. Use it only if it belongs to these CSV exports. Continue?'))throw Error('Import cancelled. Capture the current VPG table again.');
-      const frames=[];for(let i=0;i<meta.frames;i++){if(epoch!==state.cropEpoch)return;autoStatus(`Importing captured frame ${i+1} of ${meta.frames}…`);frames.push((await captureRequest('mauVpgCaptureFrame',{captureId:meta.id,index:i},15000)).frame);}
+      if(meta.created&&Date.now()-meta.created>4*3600000)throw Error('Capture is over four hours old. Capture again.');
+      const frames=[];for(let i=0;i<meta.frames;i++){if(epoch!==state.cropEpoch)return;autoStatus('Adding screenshots…');frames.push((await captureRequest('mauVpgCaptureFrame',{captureId:meta.id,index:i},15000)).frame);}
       const data=await window.MondeAutoCapture.assemble(frames,state.vpgs);if(epoch!==state.cropEpoch)return;
       if(!data.matched)throw Error('No captured VPG names and recovery sites match this CSV. Capture the correct Monde table again.');
-      state.images={};state.crops=data.crops;$('confirmCrops').checked=false;markDirty();renderAppliedImages();
-      const missing=data.missing.length?` Missing ${data.missing.length}: ${data.missing.slice(0,12).map(v=>v.site+' / '+v.name).join('; ')}${data.missing.length>12?'…':''}.`:'';
-      const summary=`Matched ${data.matched} / ${state.vpgs.length} unique CSV VPGs; ${data.duplicateCount} overlapping row(s) removed; ${data.unmatched.length} unmatched or incomplete observation(s) skipped.${missing}`;
-      state.cropMessages=[summary,...(meta.warnings||[]),...(meta.error?[meta.error]:[])];autoStatus(summary+' Review the crops and confirm before generating.');
+      // Replace on successful import only. No review or confirmation required.
+      state.images={};state.crops=data.crops;attachDetectedCrops();markDirty();renderAppliedImages();
+      state.cropMessages=[];
+      autoStatus(`${data.matched} / ${state.vpgs.length} VPGs added.${data.missing.length?' Some rows are missing.':''}`);
       // Keep the capture available for retry, until the next capture or explicit clear.
     }catch(e){autoStatus(e.message);toast(e.message);}
     finally{if(epoch===state.cropEpoch){state.cropBusy=false;renderCrops();if(state.cropQueue.length)void processCaptures();}$('importAutoVpg').disabled=false;}
@@ -371,17 +379,7 @@
     const named=files.map(file=>new File([file],`Pasted screenshot ${++state.pasteCount}.${file.type==='image/jpeg'?'jpg':file.type==='image/webp'?'webp':'png'}`,{type:file.type}));
     enqueueCaptures(named);
   });
-  $('clearCrops').addEventListener('click',()=>{state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();});
-  $('confirmCrops').addEventListener('change',renderCounts);
-  function applyReviewedCrops(){
-    if($('applyCrops').disabled)return false;
-    const grouped={};for(const g of state.crops)(grouped[g.site]??=[]).push({data:g.data,count:g.count});
-    for(const [site,images] of Object.entries(grouped))state.images[site]=[...(state.images[site]||[]),...images];
-    state.crops=[];state.cropMessages=[];$('confirmCrops').checked=false;renderCrops();renderAppliedImages();markDirty();return true;
-  }
-  $('applyCrops').addEventListener('click',()=>{
-    if(applyReviewedCrops())toast('Reviewed crops added. Generate report to include them.');
-  });
+  $('clearCrops').addEventListener('click',()=>{state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.crops=[];state.images={};state.cropMessages=[];markDirty();autoStatus('Screenshots cleared.');renderCrops();renderAppliedImages();});
   function renderAppliedImages(){
     renderCounts();
     $('appliedImages').innerHTML=sites().flatMap((site,siteIdx)=>(state.images[site]||[]).map((image,i)=>`<div class="capture-item"><p><b>${escapeHtml(site)}</b> · Image ${i+1}${image.count==null?'':' · '+image.count+' rows'}</p><img alt="${escapeHtml(site)} screenshot ${i+1}" src="${image.data}"><div class="capture-actions"><button type="button" class="btn" data-copy-image="${siteIdx}:${i}">Copy PNG</button><button type="button" class="btn" data-save-image="${siteIdx}:${i}">Download PNG</button><button type="button" class="btn" data-delete-image="${siteIdx}:${i}">Remove</button></div></div>`)).join('');
@@ -404,7 +402,7 @@
       const content=await file.text();
       if(type==='vpg'){
         const rows=getVpgs(content);if(!rows.length)throw new Error('No VPG rows were found.');
-        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};state.crops=[];state.cropMessages=[];state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.pasteCount=0;$('capturePaste').value='';$('captureFiles').value='';$('confirmCrops').checked=false;$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
+        state.vpgs=rows;state.fileNames.vpg=file.name;state.images={};state.crops=[];state.cropMessages=[];state.cropEpoch++;state.cropBusy=false;state.cropQueue=[];state.pasteCount=0;autoStatus('Click MAU in Zerto, then import here.');$('capturePaste').value='';$('captureFiles').value='';$('vpgFileLabel').textContent=`✓ ${file.name} · ${rows.length} VPGs`;$('vpgSymbol').textContent='✓';$('vpgDrop').classList.add('ready');
       }else{
         state.alerts=getAlerts(content);state.fileNames.alert=file.name;$('alertFileLabel').textContent=`✓ ${file.name} · ${state.alerts.length} alerts`;$('alertSymbol').textContent='✓';$('alertDrop').classList.add('ready');
       }
@@ -524,17 +522,14 @@
     const date=$('reportDate').value;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Please enter the report date.');return}
     if(state.cropBusy||state.cropQueue.length){toast('Wait for screenshot processing to finish before generating.');return;}
-    if(state.crops.length&&!applyReviewedCrops()){
-      toast('Review the pending screenshot crops, choose their sites and check the confirmation before generating.');
-      $('capturePanel').scrollIntoView({behavior:'smooth',block:'start'});return;
-    }
+    attachDetectedCrops();
     const [yyyy,mm,dd]=date.split('-');
     state.subject=`SANDZ-MSDCO-Monde Nissin-MS-VM Status ${mm}/${dd}/${yyyy}`;
     $('reportSubject').innerHTML=`<b>Subject:</b> ${escapeHtml(state.subject)}`;
     $('reportPreview').innerHTML=reportHtml();
     $('reportPreview').contentEditable='true';$('reportPreview').setAttribute('aria-label','Editable daily report email content');
     const imageCount=$('reportPreview').querySelectorAll('img.report-image').length;
-    $('reportHint').textContent=imageCount?`${imageCount} inline screenshot(s) included. Copy full email + images, then paste normally in Zoho (Ctrl+V). Check the pasted images before sending.`:'No screenshots included. You can still add screenshots and generate again.';$('reportCard').hidden=false;
+    $('reportHint').textContent=imageCount?`${imageCount} screenshot(s) included.`:'No screenshots included.';$('reportCard').hidden=false;
     state.generated=true;['copySubject','copyReport','copyTable'].forEach(id=>$(id).disabled=false);
     $('reportCard').scrollIntoView({behavior:'smooth',block:'start'});
     toast(`Report ready${imageCount?' with '+imageCount+' inline screenshot(s)':''}.`);
@@ -594,7 +589,7 @@
     if(!state.generated)return;
     const preview=$('reportPreview'),count=preview.querySelectorAll('img.report-image').length;
     const copied=await copyFormattedContent(preview);
-    toast(copied?`Full formatted email copied${count?' with '+count+' inline screenshot(s)':''}. Paste normally in Zoho and check images.`:'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
+    toast(copied?`Full formatted email copied${count?' with '+count+' inline screenshot(s)':''}.`:'Email selected. Press Ctrl+C, then paste into Zoho Desk.');
   });
   $('copyTable').addEventListener('click',async()=>{
     if(!state.generated)return;
