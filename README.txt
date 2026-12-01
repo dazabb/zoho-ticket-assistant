@@ -1,11 +1,9 @@
-MAU v3.2.5 — Monde RPO bulk PDF download only (extension v1.6.6)
+MAU v3.2.5 — Monde RPO list detection fix / extension v1.6.7
 
-1. Extract MAU-Zoho-Extension-v1.6.6.zip. Replace your existing unpacked extension files and click Reload in chrome://extensions or edge://extensions. Keep only one MAU extension enabled.
-2. Open https://analytics.zerto.com/reports/rpo, select RPO and the full previous month (Nov 1–30, 2026 for Dec 2026), then click MAU. Keep the tab open and allow automatic downloads if prompted. If the controls cannot be detected, identify the VPG selector or download icon once when asked.
-3. Individual original PDFs go to Downloads/MAU/Monde-2026-11-RPO (or the selected checklist month). Click MAU again to retry missing reports. Merge the files manually.
+Replace the old extension with the included MAU-Zoho-Extension-v1.6.7.zip (extract first). Reload the extension in Chrome/Edge, refresh Zerto Reporting > RPO, choose November 1–30, 2026, and click MAU. Allow automatic downloads if the browser prompts. Original PDFs are saved individually in Downloads/MAU/Monde-2026-11-RPO. No helper, Python, or merge step in MAU.
 
-No PDF helper, Python, native messaging, or automatic PDF merge. The normal workflow scans the current live Monde VPG inventory. For another month or VPGs removed from the live inventory, optionally prepare a historical VPG CSV checklist in the MAU monthly page.
+The extension first attempts the VPG table inventory. If unavailable, it scans the RPO dropdown, searching Monde and the known non-Monde-named SAPSOLMAN VPG. Before downloading, it verifies the selected VPG name, protected/recovery sites and report month. The dropdown fallback is name-based, so it may miss newly added VPGs with unrelated names. Compare with the actual inventory or use the optional VPG Export CSV checklist in the monthly page if necessary. Do not treat dropdown-only completion as independently verified inventory coverage. If both readers fail, the optional CSV bypasses list detection.
 
-Optional website update: replace the three reporting files and publish the new extension ZIP to the website root. Existing daily report JS and ticket files are unchanged. Do not reinstall the old helper.
+Optional website files in reporting/ update the monthly extension download link and help text; upload the new extension ZIP to the repository root if using those files. Other MAU functionality is unchanged.
 
-Validation: JavaScript syntax checks and simulated download queue (including a non-Monde-named SAPSOLMAN entry at a Monde site, Sta. Rosa, filename routing, completion, retry). Live Zerto selection/downloads and PDF contents have not been verified; compare downloaded reports with your expected inventory before manual merging.
+Tests: JavaScript syntax; simulated virtualized dropdown with all 53 names from the supplied CSV and unrelated entries; four simulated native report selections; worker download naming, completion, retry, and rejection of non-Monde sites in unresolved entries. Live Zerto DOM and real PDF downloads remain unverified.
