@@ -1,30 +1,11 @@
-MAU OPERATION DESK v3.2.5 — ZVM LICENSE CATEGORY FIX (PATCH ONLY)
+MAU v3.2.5 — Monde RPO bulk PDF download only (extension v1.6.6)
 
-Fix for Monde Nissin ticket #114781: Zerto Virtual Manager (ZVM) license update.
-Expected:
-  Ticket Category: Request
-  Issue Category: DR - Request
-  Issue Subcategory: Update License
-  Supported Portfolio: (DRaaS) Disaster Recovery as a Service
-  Technology/Platform: Zerto
-  Solutions: MS
-  Severity: Sev4
-  Priority: Low
+1. Extract MAU-Zoho-Extension-v1.6.6.zip. Replace your existing unpacked extension files and click Reload in chrome://extensions or edge://extensions. Keep only one MAU extension enabled.
+2. Open https://analytics.zerto.com/reports/rpo, select RPO and the full previous month (Nov 1–30, 2026 for Dec 2026), then click MAU. Keep the tab open and allow automatic downloads if prompted. If the controls cannot be detected, identify the VPG selector or download icon once when asked.
+3. Individual original PDFs go to Downloads/MAU/Monde-2026-11-RPO (or the selected checklist month). Click MAU again to retry missing reports. Merge the files manually.
 
-WHY BLANK BEFORE: The original dropdown validator only checked existing Issue Category values. For a blank category, it could not infer a ZVM license-update request. The generic 'Disaster Recovery - Request' dropdown does NOT contain 'Update License' whereas 'DR - Request' does. The request-safety module could also clear subcategories and failed to fill initially empty fields.
+No PDF helper, Python, native messaging, or automatic PDF merge. The normal workflow scans the current live Monde VPG inventory. For another month or VPGs removed from the live inventory, optionally prepare a historical VPG CSV checklist in the MAU monthly page.
 
-FILES TO REPLACE (relative to your v3.2.5 website root):
-  library/zoho-dropdown-map.js
-  library/request-safety.js
+Optional website update: replace the three reporting files and publish the new extension ZIP to the website root. Existing daily report JS and ticket files are unchanged. Do not reinstall the old helper.
 
-INSTALL:
-1. Keep your existing v3.2.5 app, reporting patch, and Chrome extension v1.6.2.
-2. Back up and replace ONLY the two files listed above.
-3. Publish GitHub Pages; hard-refresh (Ctrl+Shift+R) and regenerate ticket #114781.
-4. Review fields in Zoho before saving. This patch does NOT write to live Zoho by itself.
-
-SCOPING:
-- Uses Zerto/ZVM + license-update action + Request as evidence; does not force DR - Request for all Zerto tickets.
-- Preserves existing valid issue categories for unrelated requests.
-- All other v3.2.5 functionality and Monde reporting files stay unchanged.
-- Source-level regression tests cover text and Zoho payload normalization, but not an authenticated live browser session.
+Validation: JavaScript syntax checks and simulated download queue (including a non-Monde-named SAPSOLMAN entry at a Monde site, Sta. Rosa, filename routing, completion, retry). Live Zerto selection/downloads and PDF contents have not been verified; compare downloaded reports with your expected inventory before manual merging.
