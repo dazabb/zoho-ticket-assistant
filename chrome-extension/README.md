@@ -4,7 +4,7 @@
 
 If an older **Ticket Assistant Zoho Autofill** extension is installed, remove or disable it first to avoid duplicate autofill actions.
 
-1. Extract `MAU-Zoho-Extension-v1.6.11.zip` to a folder (MAU-Zoho-Extension).
+1. Extract `MAU-Zoho-Extension-v1.6.12.zip` to a folder (MAU-Zoho-Extension).
 2. Open **chrome://extensions/** in the Chrome address bar.
 3. Turn on **Developer mode** (upper-right corner).
 4. Click **Load unpacked** and select the extracted **MAU-Zoho-Extension** folder.
@@ -84,3 +84,9 @@ fields before filling. Review the populated Zoho form.
 
 To refresh the bundled account reference from the two SANDZ reports, run
 `node scripts/build-sandz-account-reference.js` from the project root.
+
+## v1.6.12 Account Name lookup
+
+The extension waits for account search results in both dropdown and inline
+suggestion lists. It selects a unique exact account name and reports when
+the selection needs review.

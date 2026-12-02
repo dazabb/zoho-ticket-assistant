@@ -3,7 +3,7 @@
 
   const HASH_KEY = "zta";
   const PANEL_ID = "ticket-assistant-autofill-panel";
-  const SCRIPT_REVISION = "MAU-1.6.11-sandz-autofill";
+  const SCRIPT_REVISION = "MAU-1.6.12-account-lookup";
   const ACTION_PREPARE_OR_FOCUS = "prepareOrFocusZohoTab";
   const ACTION_AUTOFILL = "autofillZohoTicket";
   const ACTION_LIST_EDIT = "listOpenZohoEditTickets";
@@ -81,6 +81,12 @@
     "Account Name": {
       kind: "dropdown",
       selectors: [
+        'input[data-id="accountId_textBox"]',
+        'input[data-test-id="accountId_textBox"]',
+        'input[data-id="account_name_textBox"]',
+        '[data-id="accountId"] input:not([readonly])',
+        '[data-test-id="accountId"] input:not([readonly])',
+        '[data-id="account_name"] input:not([readonly])',
         '[data-id="accountId"]',
         '[data-test-id="accountId"]',
         '[data-id="account_name"]',
@@ -1604,8 +1610,32 @@
     return `dropdown option not found (aliases: ${aliases}${options ? `; options: ${options}` : ""})`;
   }
 
-  const OPTION_POPUP = "lyte-drop-box,[role='listbox'],[role='menu'],[data-test-id*='lookup' i][data-test-id*='result' i]";
-  const PICKABLE_OPTION = "lyte-drop-item,[role='option'],[role='menuitem'],.lyteDropdownItem,[data-value],li[class*='option' i]";
+  const OPTION_POPUP = [
+    "lyte-drop-box", "lyte-drop-body", "lyte-drop-list", "[role='listbox' i]", "[role='menu' i]", "[data-id='containerComponent' i]",
+    "[class*='autocomplete' i]", "[class*='suggestion' i]", "[class*='lookup' i][class*='result' i]",
+    "[data-test-id*='lookup' i][data-test-id*='result' i]"
+  ].join(",");
+  const PICKABLE_OPTION = [
+    "lyte-drop-item", "[role='option' i]", "[role='menuitem' i]", ".lyteDropdownItem", "[data-value]",
+    "li", "[class*='lookup' i][class*='item' i]", "[class*='suggestion' i][class*='item' i]",
+    "[class*='lookup' i][class*='row' i]", "[class*='lookup' i][class*='option' i]",
+    "[class*='autocomplete' i][class*='item' i]"
+  ].join(",");
+
+  function visibleFieldNodes(scope, selector) {
+    return Array.from(scope.querySelectorAll(selector)).filter(isFieldAction);
+  }
+
+  function relatedLookupNodes(control) {
+    return [control, control.closest("[role='combobox' i]"), control.closest("lyte-autocomplete,lyte-auto-complete")].filter(Boolean);
+  }
+
+  function inLookupArea(control, candidate) {
+    const field = control.getBoundingClientRect();
+    const result = candidate.getBoundingClientRect();
+    return result.left < field.right + 80 && result.right > field.left - 80 &&
+      result.top < field.bottom + 450 && result.bottom > field.top - 450;
+  }
 
   function exactDropdownValue(control) {
     if (!control) return '';
@@ -1644,58 +1674,88 @@
       return { ok: matches(exactDropdownValue(resolveDefinitionControl(label) || control)) && linkedEmailMatches(), reason: "value did not persist" };
     }
 
-    const visiblePopups = () => Array.from(document.querySelectorAll(OPTION_POPUP)).filter(isVisible);
-    const before = new Set(visiblePopups());
-    const activePopup = () => {
-      const ids = (control.getAttribute("aria-controls") || control.getAttribute("aria-owns") || "").split(/\s+/);
-      const owned = ids.map(id => document.getElementById(id)).find(isVisible);
-      if (owned) return owned;
-      const appeared = visiblePopups().filter(item => !before.has(item));
-      return appeared.length === 1 ? appeared[0] : null;
-    };
     control.scrollIntoView({ block:"center", inline:"nearest" });
+    const visiblePopups = () => visibleFieldNodes(document, OPTION_POPUP);
+    const before = new Map(visiblePopups().map(popup => [popup, visibleText(popup)]));
+    const priorRows = lookup ? new Map(visibleFieldNodes(document, PICKABLE_OPTION).map(row => [row, visibleText(row)])) : null;
+    const activePopups = () => {
+      const owned = relatedLookupNodes(control).flatMap(node => ["aria-controls", "aria-owns"].flatMap(attribute =>
+        (node.getAttribute(attribute) || "").split(/\s+/).filter(Boolean).map(id => document.getElementById(id))
+      )).filter(isFieldAction);
+      if (owned.length) return [...new Set(owned)];
+      return visiblePopups().filter(popup => inLookupArea(control, popup) &&
+        (!before.has(popup) || before.get(popup) !== visibleText(popup)));
+    };
     fireMouseEvents(control);
     control.focus();
     await sleep(DROPDOWN_OPEN_DELAY_MS);
-    let popup = activePopup();
-    const search = findPopupSearchInput(popup, control) ||
-      (lookup && control.matches('input:not([readonly]):not([disabled])') ? control : null);
+    const writableLookup = lookup && control.matches("input:not([readonly]):not([disabled])");
+    const searchInputs = () => [...new Set(activePopups().map(popup => findPopupSearchInput(popup, control)).filter(Boolean))];
+    let searches = writableLookup ? [control] : searchInputs();
+    if (lookup && !searches.length) {
+      for (let i = 0; i < 5 && !searches.length; i += 1) {
+        await sleep(125);
+        searches = searchInputs();
+      }
+    }
+    const search = searches.length === 1 ? searches[0] : null;
     const previous = search?.value;
     const query = contactEmail || value;
     let selected = false;
+    let clicked = false;
+    let resultsVisible = false;
     try {
       if (search && isFieldAction(search)) {
         search.focus();
         setNativeValue(search, query);
         fireInputEvents(search);
+        if (lookup) search.dispatchEvent(new KeyboardEvent("keyup", { key: Array.from(query).at(-1), bubbles:true }));
         await sleep(DROPDOWN_SEARCH_DELAY_MS);
-        popup = activePopup() || popup;
       }
-      if (!popup || !isVisible(popup)) return { ok: false, reason: "field popup unavailable" };
       const exactMatch = el => {
-        if (!contactEmail) return matches(visibleText(el));
-        const labels = [
-          ...visibleText(el).split(/\r?\n/),
-          ...Array.from(el.querySelectorAll("span,small")).filter(isVisible).map(visibleText)
-        ];
-        return labels.some(matches) && labels.some(text => normalize(text) === normalize(contactEmail));
+        if (el === control || el.contains(control) || el.matches("input,select,textarea")) return false;
+        const text = visibleText(el);
+        if (!lookup) return matches(text);
+        const labels = [text, ...text.split(/\r?\n/), ...visibleFieldNodes(el, "span,small").map(visibleText)];
+        return labels.some(matches) && (!contactEmail || labels.some(text => normalize(text) === normalize(contactEmail)));
       };
-      const options = Array.from(popup.querySelectorAll(PICKABLE_OPTION))
-        .filter(el => isFieldAction(el) && el.getAttribute("aria-disabled") !== "true" && exactMatch(el));
-      const rows = options.filter(option => !options.some(other => other !== option && other.contains(option)));
-      if (rows.length !== 1) return { ok: false, reason: "exact option unavailable or ambiguous" };
-      rows[0].click();
-      await sleep(DROPDOWN_POST_SELECT_DELAY_MS);
-      const current = resolveDefinitionControl(label);
-      selected = !!current && (matches(exactDropdownValue(current)) || (contactEmail && value === contactEmail)) && linkedEmailMatches() &&
-        (!isVisible(popup) || rows[0].getAttribute("aria-selected") === "true" || rows[0].getAttribute("data-selected") === "true");
+      const attempts = lookup ? 10 : 4;
+      let candidates = [];
+      let previousMatch;
+      for (let i = 0; i < attempts; i += 1) {
+        const popups = activePopups();
+        let options = [...new Set(popups.flatMap(popup => visibleFieldNodes(popup, PICKABLE_OPTION)))];
+        if (lookup && !options.length) {
+          // A lookup can render its rows in a portal without a listbox wrapper.
+          options = visibleFieldNodes(document, PICKABLE_OPTION).filter(row => inLookupArea(control, row) &&
+            (!priorRows.has(row) || priorRows.get(row) !== visibleText(row)));
+        }
+        resultsVisible ||= popups.length > 0 || options.length > 0;
+        const matchesInPopup = options.filter(exactMatch);
+        candidates = matchesInPopup.filter(row => !matchesInPopup.some(other => other !== row && row.contains(other)));
+        if (candidates.length > 1 || (candidates.length === 1 && (!lookup || candidates[0] === previousMatch))) break;
+        previousMatch = candidates[0];
+        if (i + 1 < attempts) await sleep(125);
+      }
+      if (!resultsVisible) return { ok: false, reason: "field popup unavailable" };
+      if (candidates.length !== 1) return { ok: false, reason: "exact option unavailable or ambiguous" };
+      const row = candidates[0];
+      if (!isFieldAction(row)) return { ok: false, reason: "option disappeared" };
+      clicked = true;
+      row.click();
+      for (let i = 0; i < 6 && !selected; i += 1) {
+        await sleep(DROPDOWN_POST_SELECT_DELAY_MS);
+        const current = resolveDefinitionControl(label);
+        const committed = !isVisible(row) || row.getAttribute("aria-selected") === "true" || row.getAttribute("data-selected") === "true";
+        selected = !!current && committed && (matches(exactDropdownValue(current)) || (contactEmail && value === contactEmail)) && linkedEmailMatches();
+      }
       return { ok: selected, reason: "selection could not be verified" };
     } finally {
-      if (!selected && search?.isConnected && search.value === query) {
+      if (!clicked && search?.isConnected && search.value === query) {
         setNativeValue(search, previous || "");
         fireInputEvents(search);
       }
-      if (!selected && isVisible(popup)) control.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
+      if (!selected && resultsVisible) control.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
     }
   }
 
@@ -2151,7 +2211,7 @@
         panel(`Speed: no fields were filled after ${totalElapsedMs}ms.`, "error");
       }
 
-      const finalMessage = `Done. Filled ${filled} field(s). ${failed ? `${failed} field(s) need manual checking. ` : ""}Review the ${editing ? "edited" : "new"} ticket and click ${editing ? "Save" : "Submit"} manually.`;
+      const finalMessage = `Done. Filled ${filled} field(s). ${failed ? `${failed} field(s) need manual checking. ` : ""}Review the ticket fields.`;
       setPanelStatus(finalMessage, failed ? "error" : "success");
       panel(finalMessage, failed ? "error" : "success");
       if (!failed) {

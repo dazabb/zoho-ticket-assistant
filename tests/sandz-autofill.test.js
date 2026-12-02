@@ -131,6 +131,85 @@ test('requires a unique exact option and excludes Save and Submit controls', asy
   assert.equal(select.value, '');
 });
 
+function accountLookup({ duplicate = false, wrapped = false } = {}) {
+  let time = 0;
+  let searchAt = Infinity;
+  let clicked = false;
+  const clicks = [];
+  const name = 'BCDA - Sandz';
+  const results = () => !clicked && time - searchAt >= 500;
+  const box = (left, top, width = 200, height = 28) => ({
+    left, top, width, height, right: left + width, bottom: top + height
+  });
+  const node = (tagName, attrs, innerText, rect, visible = () => true) => ({
+    nodeType: 1, tagName, innerText, isConnected: true, visible,
+    getBoundingClientRect: () => rect,
+    getAttribute: key => attrs[key] || null,
+    closest: () => null,
+    contains: () => false,
+    matches: selector => tagName === 'INPUT' && selector.startsWith('input'),
+    querySelectorAll: () => [],
+    focus() {},
+    scrollIntoView() {},
+    dispatchEvent() {}
+  });
+  const input = node('INPUT', { 'data-id': 'accountId_textBox' }, '', box(200,100));
+  input.value = '';
+  input.dispatchEvent = event => {
+    if (event.type === 'keyup' && event.key === 'z' && input.value === name) searchAt = time;
+  };
+  const matchedRow = node('DIV', { role: 'option' }, name+'\nAccount record', box(200,131), results);
+  const other = node('DIV', { role: 'option' }, duplicate ? name : name+' North', box(200,159), results);
+  const old = node('DIV', { role: 'option' }, name, box(200,200));
+  const distant = node('DIV', { role: 'option' }, name, box(700,131), results);
+  const save = node('BUTTON', { 'aria-label': 'Submit' }, name, box(200,230), results);
+  save.closest = selector => selector.startsWith('button') ? save : null;
+  save.form = {}; save.type = 'submit';
+  for (const row of [matchedRow,other,old,distant,save]) row.click = () => {
+    clicks.push(row);
+    clicked = true;
+  };
+  const popup = node('DIV', {}, 'Account lookup', box(200,130,210,80));
+  Object.defineProperty(popup, 'innerText', { get: () => results() ? name : '' });
+  popup.querySelectorAll = selector => selector.includes("lyte-drop-item") ? [matchedRow,other] : [];
+  const document = {
+    getElementById: () => null,
+    querySelectorAll(selector) {
+      if (selector === 'input[data-id="accountId_textBox"]') return [input];
+      if (selector.includes('lyte-drop-box')) return wrapped ? [popup] : [];
+      if (selector.includes('lyte-drop-item')) return [matchedRow,other,old,distant,save];
+      return [];
+    }
+  };
+  class FormEvent {
+    constructor(type, fields) { this.type = type; Object.assign(this, fields); }
+  }
+  const window = { getComputedStyle: el => ({ opacity: '1', display: el.visible() ? '' : 'none' }) };
+  const context = extensionHarness({
+    window, document, Event: FormEvent, KeyboardEvent: FormEvent, MouseEvent: FormEvent,
+    setTimeout: (fn, delay) => { time += delay; fn(); }
+  }, 'globalThis.selectExactDropdown = selectExactDropdown;');
+  return { input, name, matchedRow, clicks, run: () => context.selectExactDropdown(input,name,'Account Name') };
+}
+
+test('selects a delayed Account Name result in a reused popup or an unwrapped portal', async () => {
+  for (const wrapped of [false,true]) {
+    const lookup = accountLookup({wrapped});
+    assert.equal((await lookup.run()).ok, true);
+    assert.deepEqual(lookup.clicks, [lookup.matchedRow]);
+    assert.equal(lookup.input.value, lookup.name);
+  }
+});
+
+test('duplicate exact Account Name results cancel the lookup and restore its input', async () => {
+  const lookup = accountLookup({ duplicate: true });
+  const result = await lookup.run();
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /ambiguous/);
+  assert.deepEqual(lookup.clicks, []);
+  assert.equal(lookup.input.value, '');
+});
+
 test('fills new fields and limits writes on a confirmed edit form', async () => {
   const writes = [];
   let existing = true;

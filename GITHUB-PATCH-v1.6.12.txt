@@ -1,0 +1,4 @@
+MAU v1.6.12 Account Name lookup patch for the v1.6.11 website.
+Extract into the existing repository root and publish the changed files through GitHub Pages.
+Extract the browser extension installer, replace the contents of the existing unpacked extension folder, and reload the extension in Chrome or Edge.
+Refresh MAU and Zoho. Review the populated Account Name on the form.
