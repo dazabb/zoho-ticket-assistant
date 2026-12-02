@@ -34,6 +34,7 @@
     if(labPane)labPane.hidden=view!=='lab';
     status.hidden=view!=='tickets';
     syncViewButtons(view);
+    sendLabVisibility();
 
     document.getElementById('toolbarTitle').textContent=({
       tickets:'Ticket Workspace',
@@ -126,13 +127,21 @@
     frame?.contentWindow?.postMessage({type:'MAU_LAB_PROFILE',profileId:window.MAUActiveProfileId||'guest'},
       location.protocol==='file:'||location.origin==='null'?'*':location.origin);
   }
+  function sendLabVisibility(){
+    const frame=document.getElementById('supportLabFrame');
+    frame?.contentWindow?.postMessage({type:'MAU_LAB_VISIBILITY',active:!labPane.hidden},
+      location.protocol==='file:'||location.origin==='null'?'*':location.origin);
+  }
   for(const id of frames){
     const frame=document.getElementById(id);
     if(frame)frame.addEventListener('load',()=>{
       window.syncThemePreferenceButton();
       if(id==='mondeFrame')sendMondeProfile();
       if(id==='managedTicketFrame') sendManagedProfile();
-      if(id==='supportLabFrame') sendLabProfile();
+      if(id==='supportLabFrame'){
+        sendLabProfile();
+        sendLabVisibility();
+      }
     });
   }
   window.addEventListener('mau:profilechange',sendMondeProfile);

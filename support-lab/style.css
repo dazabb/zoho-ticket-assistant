@@ -56,7 +56,7 @@ h1, h2, h3 { margin: 0; line-height: 1.15; overflow-wrap: anywhere; }
 .lab-label { font-size: .8rem; font-weight: 650; color: var(--teal); }
 .lab-intro .lab-label { color: #84d8c8; }
 .lab-intro h1 { margin: 5px 0 10px; font-size: clamp(2rem, 5vw, 3.85rem); letter-spacing: -.045em; }
-.lab-intro > p:last-child { max-width: 39ch; color: #c9dbe4; font-size: 1.07rem; }
+.lab-intro-copy { max-width: 39ch; color: #c9dbe4; font-size: 1.07rem; }
 .lab-progress { display: grid; gap: 6px; border: 1px solid #527681; border-radius: 12px; padding: 18px; background: #0c2530a6; }
 .lab-progress h2 { font-size: 1rem; }
 .lab-progress-count { font-weight: 650; }

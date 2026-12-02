@@ -48,10 +48,15 @@
 
   const scenarios = window.OPDESK_CASES;
   const app = document.getElementById("lab");
+  const arcade = window.SupportLabArcade;
+  const sound = window.SupportLabSound;
   let profile = "guest";
   let progress = {};
   let storageAvailable = true;
   let run;
+  let floor;
+  let visible = window.parent === window;
+  sound.setActive(visible);
 
   function loadProgress() {
     const key = storageKey(profile);
@@ -104,7 +109,24 @@
     return title;
   }
 
+  function musicButton() {
+    const control = button("", async () => {
+      control.disabled = true;
+      await sound.toggle();
+      refresh();
+      control.disabled = false;
+    }, "lab-button lab-music");
+    function refresh() {
+      control.setAttribute("aria-pressed", String(sound.enabled));
+      control.textContent = sound.enabled ? "♪ Music on" : "♪ Music off";
+    }
+    refresh();
+    return control;
+  }
+
   function setView(elements, focus) {
+    floor?.dispose();
+    floor = null;
     app.replaceChildren(...elements);
     window.scrollTo(0, 0);
     focus?.focus({ preventScroll: true });
@@ -114,8 +136,13 @@
     run = null;
     const title = heading("h1", "Support Lab");
     const intro = node("div", "lab-intro");
+    const next = scenarios.find(scenario => progress[scenario.id] === undefined) || scenarios[0];
     intro.append(node("p", "lab-label", "L1 / L1.5 technical support"), title,
-      node("p", "", "Work through fictional support cases. Make the call, then write the update you’d hand to the next person."));
+      node("p", "lab-intro-copy", "Walk the support floor, collect evidence, and solve fictional tickets."));
+    const heroActions = node("div", "lab-hero-actions");
+    heroActions.append(button("▶  Play " + (Object.keys(progress).length ? "next case" : "first case"), () => begin(next), "lab-button lab-play"),
+      musicButton());
+    intro.append(heroActions);
 
     const hero = node("header", "lab-hero");
     const count = Object.keys(progress).length;
@@ -128,7 +155,7 @@
     progressPanel.append(node("h2", "", "Your progress"),
       node("p", "lab-progress-count", count + " of " + scenarios.length + " cases completed"),
       meter, node("p", "lab-progress-note", progressCopy));
-    hero.append(intro, progressPanel);
+    hero.append(arcade.preview(), intro, progressPanel);
 
     const catalog = node("section", "lab-catalog");
     const catalogTitle = node("h2", "", "Choose a case");
@@ -155,7 +182,12 @@
 
   function begin(scenario) {
     run = { scenario, answers: [] };
-    showDecision(0);
+    const title = heading("h1", scenario.title);
+    const header = caseHeader("Collect the evidence", title);
+    const room = node("section", "arcade-room");
+    setView([header, room], title);
+    floor = arcade.mount(room, scenario, () => showDecision(0), sound, visible);
+    room.querySelector("canvas:not([hidden])")?.focus({ preventScroll: true });
   }
 
   function evidencePanel() {
@@ -172,15 +204,20 @@
     return evidence;
   }
 
-  function caseLayout(stage, panel, focus) {
+  function caseHeader(stage, title = node("h1", "", run.scenario.title)) {
     const header = node("header", "lab-case-header");
     const bar = node("div", "lab-case-bar");
     bar.append(button("← All cases", () => showLibrary(), "lab-button lab-outlined"), node("p", "lab-label", stage));
+    bar.append(musicButton());
     header.append(bar, node("p", "lab-label", run.scenario.area + " · " + run.scenario.level),
-      node("h1", "", run.scenario.title), node("p", "lab-brief", run.scenario.brief));
+      title, node("p", "lab-brief", run.scenario.brief));
+    return header;
+  }
+
+  function caseLayout(stage, panel, focus) {
     const content = node("div", "lab-case-grid");
     content.append(evidencePanel(), panel);
-    setView([header, content], focus);
+    setView([caseHeader(stage), content], focus);
   }
 
   function showDecision(index) {
@@ -221,6 +258,7 @@
       feedback.append(node("strong", "", answer.correct ? "Good call" : "Review this decision"),
         node("p", "", answer.feedback));
       if (answer.evidence) feedback.append(node("p", "lab-outcome", answer.evidence));
+      sound.effect(answer.correct ? "clue" : "review");
       const next = index + 1;
       const hasNextDecision = next < run.scenario.decisions.length;
       panel.append(feedback, hasNextDecision
@@ -266,8 +304,9 @@
 
   function showResult(draft) {
     recordResult();
+    sound.effect("clear");
     const { scenario, answers } = run;
-    const panel = node("section", "lab-panel lab-task");
+    const panel = node("section", "lab-panel lab-task lab-cleared");
     const title = heading("h2", "Case complete");
     const total = scenario.decisions.length;
     const progressNote = node("p", "lab-muted", "Best score " + progress[scenario.id] + "/" + total
@@ -305,6 +344,11 @@
     if (event.source !== window.parent || (location.protocol !== "file:" && event.origin !== location.origin)) return;
     const message = event.data;
     if (message?.type === "MAU_APPEARANCE") document.body.classList.toggle("theme-dark", Boolean(message.dark));
+    if (message?.type === "MAU_LAB_VISIBILITY") {
+      visible = Boolean(message.active);
+      floor?.setActive(visible);
+      sound.setActive(visible);
+    }
     if (message?.type === "MAU_LAB_PROFILE" && typeof message.profileId === "string" && message.profileId !== profile) {
       profile = message.profileId;
       progress = loadProgress();
