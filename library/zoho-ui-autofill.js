@@ -208,6 +208,10 @@
 
     for (const rawLine of lines) {
       const line = rawLine.replace(/\s+$/g, "");
+      if (currentKey === "viberComment") {
+        appendValue(fields,currentKey,line);
+        continue;
+      }
       let matched = false;
 
       for (const [key, regex] of LABEL_PATTERNS) {
@@ -1064,6 +1068,10 @@
   }
 
   function appendStatus(message) {
+    if (typeof window.showSnackbar === "function") {
+      window.showSnackbar(message);
+      return;
+    }
     if (typeof window.addMessage === "function") {
       window.addMessage(message, "ai");
       return;
@@ -1123,151 +1131,174 @@
 
   // Edit tabs are never selected automatically: a different customer's ticket may be open.
   function chooseTicketDestination(openEditTabs, payload) {
+    const accountChoices = payload.accountChoices || [];
+    if (!openEditTabs.length && !accountChoices.length && !payload.reviewFields?.length && !payload.accountMappingWarning) {
+      return Promise.resolve({ mode: "new" });
+    }
     return new Promise(resolve => {
-      const accountChoices = payload.accountChoices || [];
-      if (!openEditTabs.length && !accountChoices.length && !payload.reviewFields?.length) { resolve({mode:"new"}); return; }
-      const overlay = document.createElement("div");
-      overlay.className = "zoho-destination-overlay";
-      overlay.setAttribute("role", "presentation");
-      const dialog = document.createElement("section");
-      dialog.className = "zoho-destination-dialog";
-      dialog.setAttribute("role", "dialog");
-      dialog.setAttribute("aria-modal", "true");
-      dialog.setAttribute("aria-label", "Choose Zoho ticket destination");
-      const title = document.createElement("h2");
-      title.textContent = "Where should MAU fill the ticket?";
-      const description = document.createElement("p");
-      description.textContent = `Found ${openEditTabs.length} open Zoho Edit Ticket tab(s). Choose an existing ticket only after confirming its customer and ticket ID.`;
-      const from = document.createElement("p");
-      from.className = "zoho-destination-source";
-      from.textContent = "MAU draft: " + String(payload.fields?.["Account Name"] || payload.fields?.["Customer Company Name"] || "Customer not identified");
-      const choices = document.createElement("div");
-      choices.className = "zoho-destination-choices";
-      const addChoice = (value, heading, subtitle, selected) => {
-        const label = document.createElement("label");
-        label.className = "zoho-destination-choice";
-        const radio = document.createElement("input");
-        radio.type = "radio";
-        radio.name = "mau-zoho-destination";
-        radio.value = value;
-        radio.checked = !!selected;
-        label.append(radio);
-        const text = document.createElement("span");
-        const name = document.createElement("strong");
-        name.textContent = heading;
-        const more = document.createElement("small");
-        more.textContent = subtitle;
-        text.append(name,more);
-        label.append(text);
-        choices.append(label);
-        return radio;
+      const dialog = document.createElement("dialog");
+      dialog.className = "desk-zoho-review";
+      dialog.setAttribute("aria-labelledby","zohoFillReviewTitle");
+      const node = (tag, text = "", className = "") => {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        if (className) element.className = className;
+        return element;
       };
-      addChoice("new", "Fill a new Zoho form", "Open the form for review", true);
-      openEditTabs.forEach((tab, index) => addChoice(`edit:${index}`, `Edit existing ticket (ID ${tab.ticketId})`, tab.title));
-      const verifyLabel = document.createElement("label");
-      verifyLabel.className = "zoho-destination-check";
-      const verify = document.createElement("input");
-      verify.type = "checkbox";
-      verifyLabel.append(verify, document.createTextNode(" I verified the selected ticket ID and customer. I want to update this existing ticket."));
-      const replaceLabel = document.createElement("label");
-      replaceLabel.className = "zoho-destination-check";
-      const replace = document.createElement("input");
-      replace.type = "checkbox";
-      replaceLabel.append(replace, document.createTextNode(" Also replace the existing subject, description and company name"));
-      const intake = window.MAUSandzTicketIntake;
-      const review = document.createElement("div");
-      function selectField(container, name, values, initial, placeholder) {
-        const label = document.createElement("label");
-        label.className = "zoho-destination-check";
-        const select = document.createElement("select");
-        for (const value of ["", ...values]) {
-          const option = document.createElement("option");
-          option.value = value;
-          option.textContent = value || placeholder;
-          select.append(option);
-        }
-        select.value = initial || "";
-        label.append(document.createTextNode(name+" "), select);
-        container.append(label);
-        return select;
+      const header = node("header","","desk-review-header");
+      const heading = node("h2","Review Zoho fill");
+      heading.id = "zohoFillReviewTitle";
+      const subject = node("strong",payload.fields.Subject || "Untitled ticket","desk-review-subject");
+      const customer = node("p",payload.fields["Customer Company Name"] || payload.fields["Account Name"] || "Customer not identified");
+      header.append(heading,subject,customer);
+      const content = node("div","","desk-review-content");
+      const destinations = node("fieldset","","desk-review-destinations");
+      destinations.append(node("legend","Destination"));
+      const radioName = "mau-zoho-destination";
+      function addDestination(value, title, subtitle = "") {
+        const label = node("label","","desk-review-choice");
+        const input = node("input");
+        input.type = "radio";
+        input.name = radioName;
+        input.value = value;
+        input.checked = value === "new";
+        const details = node("span");
+        details.append(node("strong",title));
+        if (subtitle) details.append(node("small",subtitle));
+        label.append(input,details);
+        destinations.append(label);
       }
-      const account = accountChoices.length ? selectField(review, "Account Name", accountChoices, "", "Choose in Zoho") : null;
-      const channel = intake && selectField(review, "Channel", intake.channels, payload.fields.Channel, "Choose in Zoho");
-      const source = intake && selectField(review, "Ticket Source", intake.sources, payload.fields["Ticket Source"], "Choose in Zoho");
-      const editReview = document.createElement("div");
-      const level = intake && selectField(editReview, "Support Level", intake.levels, "", "Keep existing");
-      const overwrite = document.createElement("input");
-      overwrite.type = "checkbox";
-      const overwriteLabel = document.createElement("label");
-      overwriteLabel.className = "zoho-destination-check";
-      overwriteLabel.append(overwrite, document.createTextNode(" Replace populated Channel and Ticket Source values with the choices above"));
-      editReview.append(overwriteLabel);
-      const note = document.createElement("p");
-      note.className = "zoho-destination-warning";
-      note.textContent = payload.accountMappingWarning || "";
-      note.hidden = !note.textContent;
-      const buttons = document.createElement("div");
-      buttons.className = "zoho-destination-buttons";
-      const cancel = document.createElement("button");
-      cancel.type = "button"; cancel.textContent = "Cancel";
-      const confirm = document.createElement("button");
-      confirm.type = "button"; confirm.className = "zoho-destination-primary";
-      const update = () => {
-        const current = choices.querySelector('input[name="mau-zoho-destination"]:checked')?.value || "new";
-        const editing = current !== "new";
-        verifyLabel.hidden = !editing;
-        replaceLabel.hidden = !editing;
-        editReview.hidden = !editing;
+      addDestination("new","New ticket form");
+      openEditTabs.forEach((tab,index) => addDestination("edit:"+index,"Edit ticket "+tab.ticketId,tab.title || ""));
+      content.append(destinations);
+
+      const review = node("fieldset","","desk-review-fields");
+      review.append(node("legend","Fields to review"));
+      function selectField(parent, name, options, initial, placeholder) {
+        const label = node("label","","desk-review-field");
+        const control = node("select");
+        for (const value of new Set(["",...options,initial || ""])) {
+          const option = node("option",value || placeholder);
+          option.value = value;
+          control.append(option);
+        }
+        control.value = initial || "";
+        label.append(node("span",name),control);
+        parent.append(label);
+        return control;
+      }
+      const intake = window.MAUSandzTicketIntake;
+      const account = accountChoices.length ? selectField(review,"Account Name",accountChoices,"","Choose in Zoho") : null;
+      if (!account && payload.reviewFields?.includes("Account Name")) {
+        review.append(node("p","Select an account in Zoho.","desk-review-inline-note"));
+      }
+      const channel = intake && (openEditTabs.length || !payload.fields.Channel)
+        ? selectField(review,"Channel",intake.channels,payload.fields.Channel,"Choose in Zoho") : null;
+      const source = intake && (openEditTabs.length || !payload.fields["Ticket Source"])
+        ? selectField(review,"Ticket Source",intake.sources,payload.fields["Ticket Source"],"Choose in Zoho") : null;
+      if (payload.accountMappingWarning) {
+        const warning = node("p",payload.accountMappingWarning,"desk-review-warning");
+        warning.setAttribute("role","status");
+        review.append(warning);
+      }
+      if (review.childElementCount > 1) content.append(review);
+
+      function checkbox(parent, text) {
+        const label = node("label","","desk-review-check");
+        const input = node("input");
+        input.type = "checkbox";
+        label.append(input,node("span",text));
+        parent.append(label);
+        return input;
+      }
+      const confirmation = node("div","","desk-review-confirm");
+      const verify = checkbox(confirmation,"I verified the selected ticket ID and customer.");
+      const options = node("details","","desk-review-options");
+      options.append(node("summary","Edit options"));
+      const replace = checkbox(options,"Replace the existing subject, descriptions, and customer company name.");
+      const overwrite = checkbox(options,"Replace populated Channel and Ticket Source.");
+      const level = intake ? selectField(options,"Support Level",intake.levels,"","Keep existing") : null;
+      content.append(confirmation,options);
+      const footer = node("footer","","desk-review-footer");
+      const cancel = node("button","Cancel","desk-button");
+      const confirm = node("button","Fill new form","desk-button desk-primary");
+      cancel.type = confirm.type = "button";
+      footer.append(cancel,confirm);
+      dialog.append(header,content,footer);
+
+      const previousFocus = document.activeElement;
+      const selectedTarget = () => destinations.querySelector('input[name="'+radioName+'"]:checked')?.value || "new";
+      function update() {
+        const editing = selectedTarget() !== "new";
+        confirmation.hidden = options.hidden = !editing;
         confirm.disabled = editing && !verify.checked;
-        confirm.textContent = editing ? "Fill selected edit form" : "Fill new form";
-      };
-      const finish = value => { document.removeEventListener("keydown", escape); overlay.remove(); resolve(value); };
-      const escape = event => { if (event.key === "Escape") { event.preventDefault(); finish(null); } };
-      document.addEventListener("keydown", escape);
-      choices.addEventListener("change", () => { verify.checked = false; replace.checked = false; update(); });
-      verify.addEventListener("change", update);
-      cancel.addEventListener("click", () => finish(null));
-      confirm.addEventListener("click", () => {
-        const selected = choices.querySelector('input[name="mau-zoho-destination"]:checked')?.value || "new";
-        const applyChoices = () => {
-          if (account) payload.fields["Account Name"] = account.value;
-          if (channel) payload.fields.Channel = channel.value;
-          if (source) payload.fields["Ticket Source"] = source.value;
-          payload.reviewFields = (payload.reviewFields || []).filter(label => !payload.fields[label]);
-        };
-        if (selected === "new") { applyChoices(); finish({mode:"new"}); return; }
-        if (!verify.checked) return;
-        const index = Number(selected.split(":")[1]);
-        const tab = openEditTabs[index];
-        if (!tab) { finish(null); return; }
-        applyChoices();
-        finish({mode:"edit",editTabId:tab.tabId,editTicketId:tab.ticketId,confirmedEdit:true,
-          replaceIdentity:replace.checked,updateSupportAgent:true,overwriteIntake:overwrite.checked,supportLevelOverride:level?.value || ""});
+        confirm.textContent = editing ? "Fill edit form" : "Fill new form";
+      }
+      let destination = null;
+      dialog.addEventListener("close", () => {
+        dialog.remove();
+        if (previousFocus?.isConnected) previousFocus.focus();
+        resolve(destination);
+      },{once:true});
+      destinations.addEventListener("change", () => {
+        verify.checked = replace.checked = overwrite.checked = false;
+        options.open = false;
+        if (level) level.value = "";
+        update();
       });
-      buttons.append(cancel,confirm);
-      dialog.append(title, description, from, choices, verifyLabel,replaceLabel,review,editReview,note,buttons);
-      overlay.append(dialog);
-      document.body.append(overlay);
+      verify.addEventListener("change",update);
+      cancel.addEventListener("click",() => dialog.close());
+      confirm.addEventListener("click", () => {
+        const selected = selectedTarget();
+        const editing = selected !== "new";
+        const tab = editing ? openEditTabs[Number(selected.split(":")[1])] : null;
+        if (editing && (!verify.checked || !tab)) return;
+        if (account) payload.fields["Account Name"] = account.value;
+        if (channel) payload.fields.Channel = channel.value;
+        if (source) payload.fields["Ticket Source"] = source.value;
+        payload.reviewFields = (payload.reviewFields || []).filter(label => !payload.fields[label]);
+        destination = editing
+          ? { mode:"edit",editTabId:tab.tabId,editTicketId:tab.ticketId,confirmedEdit:true,
+              replaceIdentity:replace.checked,updateSupportAgent:true,overwriteIntake:overwrite.checked,supportLevelOverride:level?.value || "" }
+          : { mode:"new" };
+        dialog.close();
+      });
+      document.body.append(dialog);
       update();
-      confirm.focus();
+      dialog.showModal();
+      destinations.querySelector(":checked")?.focus();
     });
   }
 
+  let openingTicket = false;
   async function openZohoTicket() {
-    const workspaceText = getWorkspaceText();
+    if (openingTicket) return;
+    const draft = window.MAUWorkspaceZohoDraft;
+    if (draft?.editing()) {
+      appendStatus("Save or cancel the draft edits before filling Zoho.");
+      return;
+    }
+    const snapshot = draft?.snapshot();
+    const workspaceText = draft ? snapshot?.source || "" : getWorkspaceText();
     if (!workspaceText || !workspaceText.trim()) {
-      appendStatus("Workspace is empty. Add the ticket details first, then click Create Ticket.");
+      appendStatus("Prepare a ticket draft before filling Zoho.");
       return;
     }
 
-    const payload = buildZohoPayload(workspaceText, window.MAUGetTicketCustomerLock?.());
+    const payload = snapshot ? { ...snapshot.payload, fields:{...snapshot.payload.fields} } :
+      buildZohoPayload(workspaceText, window.MAUGetTicketCustomerLock?.());
     const targetUrl = localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_ZOHO_NEW_TICKET_URL;
+    openingTicket = true;
     try {
       const listing = await sendExtensionBridgeRequest(ACTION_LIST_EDIT, {});
       if (!listing || listing.ok === false) throw new Error(listing?.error || "Could not check open Zoho tabs");
       const sandzEdits = (listing.tabs || []).filter(tab => /\/sandz\/tickets\/edit\/\d+\/?$/i.test(tab.url || ''));
       const destination = await chooseTicketDestination(sandzEdits, payload);
       if (!destination) return;
+      if (snapshot && !draft.commitReview(snapshot,payload)) {
+        appendStatus("The active draft changed. Review it and fill Zoho again.");
+        return;
+      }
       const response = await sendExtensionBridgeRequest(ACTION_PREPARE_OR_FOCUS, {
         payload,
         targetUrl,
@@ -1275,10 +1306,12 @@
       });
       if (!response || response.ok === false) throw new Error(response?.error || "Zoho extension did not accept the ticket");
       appendStatus(destination.mode === "edit"
-        ? `Zoho Edit Ticket ${destination.editTicketId} selected. Review every changed field and click Save manually.`
+        ? `Zoho Edit Ticket ${destination.editTicketId} selected. Review the filled fields.`
         : "Zoho is opening a new ticket form. Review the filled fields.");
     } catch (error) {
       appendStatus("Zoho autofill stopped: " + (error?.message || "Extension connection error"));
+    } finally {
+      openingTicket = false;
     }
   }
 

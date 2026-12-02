@@ -935,7 +935,6 @@ Severity answer structure:
 
   const INTAKE_FIELD_NAMES = ["Contact Name", "Email", "Phone", "Mobile Number", "Channel", "Ticket Source", "Support Level"];
   const TICKET_FIELD_NAMES = ["Customer Company Name", "Account Name", "Subject", "Description", "Issue Description", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions", "SE's that can handle this ticket", "PM/SD of this account", ...INTAKE_FIELD_NAMES];
-  const SHORT_FIELDS = new Set(["Customer Company Name", "Account Name", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions", ...INTAKE_FIELD_NAMES]);
 
   function renderSupportNotes(notes) {
     let html = "";
@@ -1190,19 +1189,16 @@ Severity answer structure:
 
   function renderTicketReply(parsed) {
     const source = escapeHtml(parsed.raw);
-    const sections = [
-      {title:"Ticket details",keys:["Customer Company Name","Account Name","Subject","Description","Issue Description"]},
-      {title:"Intake",keys:INTAKE_FIELD_NAMES},
-      {title:"Zoho classification",keys:["Ticket Category","Issue Category","Issue Subcategory","Issue Sub-Category","Severity","Priority","Supported Portfolio","Technology/Platform","Ticket Owner","Solutions"]},
-      {title:"Assignment · reference contacts (verify current ownership)",keys:["SE's that can handle this ticket","PM/SD of this account"]}
-    ];
+    const draft = window.MAUWorkspaceDraft;
+    const sections = draft.groups.map(group => ({title:group.name,keys:group.fields}));
+    sections.push({title:"Reference contacts",keys:["SE's that can handle this ticket","PM/SD of this account"]});
     let html = `<section class="ticket-result-card"><div class="result-header"><div class="result-heading"><span class="result-icon">Z</span><div><span class="result-title">Zoho Ticket Autofill</span><span class="result-subtitle">Ticket fields and internal notes</span></div></div><div class="result-action-set"><button type="button" class="result-copy" data-draft-email="1">Open client email</button><button type="button" class="result-copy" data-copy-result="ticket">Copy Zoho fields</button></div></div>`;
     for (const section of sections) {
-      const fields = parsed.fields.filter(function (field) { return section.keys.includes(field.name); });
+      const fields = section.keys.flatMap(label => parsed.fields.filter(field => (draft.canonical(field.name) || field.name) === label));
       if (!fields.length) continue;
-      html += `<section class="result-section"><h3 class="result-section-title">${section.title}</h3><div class="result-field-grid">`;
+      html += `<section class="result-section ${section.title === 'Reference contacts' ? '' : 'result-fields'}"><h3 class="result-section-title">${section.title}</h3><div class="result-field-grid">`;
       for (const field of fields) {
-        const wide = !SHORT_FIELDS.has(field.name);
+        const wide = draft.wide.has(field.name);
         html += `<div class="result-field ${wide?'wide':''}"><span class="result-field-name">${escapeHtml(field.name)}</span><span class="result-field-value ${field.name==='Description'?'issue':''}">${escapeHtml(field.value)}</span></div>`;
       }
       html += `</div></section>`;
@@ -1245,10 +1241,14 @@ Severity answer structure:
     if (!container) return;
     for (const message of container.querySelectorAll(".message.ai, .message.restored")) {
       const bubble = message.querySelector(".message-bubble");
-      const code = bubble && bubble.querySelector("pre code");
-      if (!code || bubble.querySelector(".ticket-result-card")) continue;
-      const parsed = parseTicketReply(code.textContent);
-      if (parsed) bubble.innerHTML = renderTicketReply(parsed);
+      const raw = bubble?.querySelector(".ticket-result-card .result-raw-source")?.value || bubble?.querySelector("pre code")?.textContent;
+      if (!raw) continue;
+      const parsed = parseTicketReply(raw);
+      if (parsed) {
+        const footer = bubble.querySelector("[data-diff-index]")?.parentElement;
+        bubble.innerHTML = renderTicketReply({ ...parsed, raw });
+        if (footer) bubble.append(footer);
+      }
     }
   }
 
@@ -1290,10 +1290,13 @@ Severity answer structure:
 
   function safeLocalStorageSet(key, value) {
     const resolvedKey = resolveStorageKey(key);
-    if (!resolvedKey) return;
+    if (!resolvedKey) return false;
     try {
       localStorage.setItem(resolvedKey, value);
-    } catch (error) {}
+      return true;
+    } catch (error) {
+      return false;
+    }
   }
 
   function safeLocalStorageRemove(key) {
@@ -1345,6 +1348,8 @@ Severity answer structure:
       chatConversation: Array.isArray(chatConversation) ? chatConversation : [],
       modeChats: {zoho: String(chatMessages || ''), email: '', qa: ''},
       modeConversations: {zoho: Array.isArray(chatConversation) ? chatConversation : [], email: [], qa: []},
+      draftMessageId: "",
+      draftReview: {},
       lastPromptedAccount: "",
       lastContextResetAt: "",
       createdAt: now,
@@ -1381,8 +1386,9 @@ Severity answer structure:
       state.chatConversation=session.modeConversations[mode].slice();
       state.suppressSessionPersistence=true;
       const box=$('chat-messages');
-      if(box){box.innerHTML=repairText(session.modeChats[mode]||'');box.scrollTop=box.scrollHeight;}
+      if(box){box.innerHTML=repairText(session.modeChats[mode]||'');hydrateChat();box.scrollTop=box.scrollHeight;}
       state.suppressSessionPersistence=false;
+      saveSessionStore();
     }
     document.querySelectorAll('[data-output-mode]').forEach(button=>{
       const selected=button.dataset.outputMode===mode;
@@ -1423,36 +1429,44 @@ Severity answer structure:
     state.chatSessions.sort(function (a, b) {
       return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
     });
-    safeLocalStorageSet(STORAGE_KEYS.sessions, JSON.stringify(state.chatSessions));
+    const saved = safeLocalStorageSet(STORAGE_KEYS.sessions, JSON.stringify(state.chatSessions));
     safeLocalStorageSet(STORAGE_KEYS.activeSessionId, state.activeSessionId || "");
+    return saved;
   }
 
   function markActiveSessionUpdated() {
     const session = getActiveSession();
     if (!session) return;
     session.updatedAt = new Date().toISOString();
-    saveSessionStore();
+    return saveSessionStore();
   }
 
   function updateSessionControls() {
-    const select = $("chatSessionSelect");
-    const renameBtn = $("renameChatSessionBtn");
-    const deleteBtn = $("deleteChatSessionBtn");
-    if (!select) return;
-
-    select.innerHTML = "";
+    const list = $("savedChatList");
+    if (!list) return;
+    const query = $("chatHistorySearch").value.trim().toLowerCase();
+    const selected = getActiveSession();
+    list.replaceChildren();
     state.chatSessions.forEach(function (session) {
-      const option = document.createElement("option");
-      option.value = session.id;
-      option.textContent = session.name || "Untitled Chat";
-      if (session.id === state.activeSessionId) {
-        option.selected = true;
+      const subject = String(session.workspace || "").match(/^Subject:[ \t]*(.+)$/mi)?.[1] || "";
+      if (!(session.name+" "+subject+" "+session.lastPromptedAccount).toLowerCase().includes(query)) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "desk-chat-item";
+      button.dataset.session = session.id;
+      if (session === selected) button.setAttribute("aria-current","true");
+      const name = document.createElement("strong");
+      name.textContent = session.name || "Untitled chat";
+      button.append(name);
+      if (subject) {
+        const description = document.createElement("span");
+        description.textContent = subject;
+        button.append(description);
       }
-      select.appendChild(option);
+      list.append(button);
     });
-
-    if (renameBtn) renameBtn.disabled = !state.chatSessions.length;
-    if (deleteBtn) deleteBtn.disabled = !state.chatSessions.length;
+    if (!list.childElementCount) list.textContent = query ? "No matching chats." : "No saved chats yet.";
+    for (const id of ["renameChatSessionBtn","copyChatSessionBtn","deleteChatSessionBtn"]) $(id).disabled = !selected;
   }
 
   function applySessionToUi(session) {
@@ -1470,12 +1484,13 @@ Severity answer structure:
     }
     if ($("chat-messages")) {
       $("chat-messages").innerHTML = repairText(session.modeChats[state.outputMode] || "");
-      upgradeSavedTicketMessages();
+      hydrateChat();
       $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
     }
     state.suppressSessionPersistence = false;
     showActiveCustomerLabel(session.lastPromptedAccount || '');
     updateSessionControls();
+    saveSessionStore();
   }
 
   function showActiveCustomerLabel(accountKey) {
@@ -1505,6 +1520,8 @@ Severity answer structure:
               ? {...session.modeChats} : {zoho: String(session && session.chatMessages || ''), email: '', qa: ''},
             modeConversations: session && session.modeConversations && typeof session.modeConversations === 'object'
               ? {...session.modeConversations} : {zoho: Array.isArray(session && session.chatConversation) ? session.chatConversation : [], email: [], qa: []},
+            draftMessageId: String(session?.draftMessageId || ""),
+            draftReview: session?.draftReview && typeof session.draftReview === "object" ? session.draftReview : {},
             lastPromptedAccount: String(session && session.lastPromptedAccount || ""),
             lastContextResetAt: String(session && session.lastContextResetAt || ""),
             createdAt: String(session && session.createdAt || new Date().toISOString()),
@@ -1516,7 +1533,8 @@ Severity answer structure:
       sessions = [];
     }
 
-    if (!sessions.length) {
+    const migratedLegacy = !sessions.length;
+    if (migratedLegacy) {
       sessions = [createSessionRecord(
         "Chat 1",
         safeLocalStorageGet(STORAGE_KEYS.workspace, DEFAULT_WORKSPACE),
@@ -1530,9 +1548,6 @@ Severity answer structure:
           }
         }())
       )];
-      safeLocalStorageRemove(STORAGE_KEYS.workspace);
-      safeLocalStorageRemove(STORAGE_KEYS.chatMessages);
-      safeLocalStorageRemove(STORAGE_KEYS.chatConversation);
     }
 
     state.chatSessions = sessions;
@@ -1540,7 +1555,11 @@ Severity answer structure:
     state.activeSessionId = sessions.some(function (session) {
       return session.id === storedActiveId;
     }) ? storedActiveId : sessions[0].id;
-    saveSessionStore();
+    if (saveSessionStore() && migratedLegacy) {
+      safeLocalStorageRemove(STORAGE_KEYS.workspace);
+      safeLocalStorageRemove(STORAGE_KEYS.chatMessages);
+      safeLocalStorageRemove(STORAGE_KEYS.chatConversation);
+    }
     applySessionToUi(getActiveSession());
   }
 
@@ -1812,7 +1831,9 @@ Severity answer structure:
     if (state.suppressSessionPersistence) return;
     const session = getActiveSession();
     if (!session) return;
-    session.workspace = getEditorText();
+    const current = getEditorText();
+    if (session.workspace !== current) session.draftReview = {};
+    session.workspace = current;
     markActiveSessionUpdated();
   }
 
@@ -2141,6 +2162,8 @@ Severity answer structure:
     const message = document.createElement("div");
     const safeRole = role === "user" ? "user" : role === "restored" ? "restored" : "ai";
     message.className = `message ${safeRole}`;
+    message.dataset.messageId = createSessionId();
+    if (options?.mode) message.dataset.messageMode = options.mode;
 
     const bubble = document.createElement("div");
     bubble.className = "message-bubble";
@@ -2173,8 +2196,300 @@ Severity answer structure:
     }
 
     container.appendChild(message);
+    decorateMessage(message);
     container.scrollTop = container.scrollHeight;
     persistChatMessages();
+    return message;
+  }
+
+  function chatSnapshot() {
+    const snapshot = $("chat-messages")?.cloneNode(true);
+    if (!snapshot) return "";
+    snapshot.querySelectorAll("[data-chat-ui]").forEach(node => node.remove());
+    snapshot.querySelectorAll(".is-active-draft,.is-editing-message").forEach(node =>
+      node.classList.remove("is-active-draft","is-editing-message"));
+    return snapshot.innerHTML;
+  }
+
+  function chatButton(text, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "desk-button";
+    button.textContent = text;
+    button.dataset.chatAction = action;
+    return button;
+  }
+
+  function messageText(message) {
+    const bubble = message?.querySelector(".message-bubble");
+    if (!bubble) return "";
+    const raw = bubble.querySelector(".result-raw-source");
+    if (raw) return raw.value.trim();
+    const content = bubble.cloneNode(true);
+    content.querySelectorAll("[data-chat-ui]").forEach(node => node.remove());
+    content.querySelectorAll("[data-diff-index]").forEach(node => node.parentElement.remove());
+    content.querySelectorAll("br").forEach(node => node.replaceWith("\n"));
+    content.querySelectorAll("pre").forEach(node => node.replaceWith("\n"+node.textContent+"\n"));
+    return content.textContent.trim();
+  }
+
+  function decorateMessage(message) {
+    if (!message.querySelector(".message-bubble")) return;
+    message.dataset.messageId ||= createSessionId();
+    message.querySelector(":scope > .desk-message-tools")?.remove();
+    const tools = document.createElement("div");
+    tools.className = "desk-message-tools";
+    tools.dataset.chatUi = "";
+    const author = document.createElement("span");
+    author.textContent = message.classList.contains("user") ? "You" : "MAU";
+    tools.append(author);
+    if (message.dataset.editedAt) {
+      const edited = document.createElement("span");
+      edited.className = "desk-edited";
+      edited.textContent = "Edited";
+      tools.append(edited);
+    }
+    tools.append(chatButton("Edit","edit-message"),chatButton("Copy","copy-message"));
+    message.prepend(tools);
+  }
+
+  function hydrateChat() {
+    if (state.outputMode === "zoho") upgradeSavedTicketMessages();
+    $("chat-messages")?.querySelectorAll(".message").forEach(decorateMessage);
+    renderInlineDraft();
+    const session = getActiveSession();
+    if (session) {
+      session.modeChats[state.outputMode] = chatSnapshot();
+      if (state.outputMode === "zoho") session.chatMessages = session.modeChats.zoho;
+    }
+  }
+
+  function draftSnapshot() {
+    const session = getActiveSession();
+    const source = getMeaningfulWorkspaceText();
+    const build = window.TicketAssistantZohoAutofill?.buildZohoPayload;
+    if (!session || !source || !build) return null;
+    const customer = window.MAUGetTicketCustomerLock?.();
+    const payload = window.MAUWorkspaceDraft.reviewPayload(build(source,customer),session.draftReview);
+    return { sessionId: session.id, profileId: state.activeProfileId, source, payload };
+  }
+
+  window.MAUWorkspaceZohoDraft = {
+    snapshot: draftSnapshot,
+    editing: () => !!$("chat-messages")?.querySelector("[data-draft-editing]"),
+    commitReview(snapshot, payload) {
+      const session = getActiveSession();
+      if (state.activeProfileId !== snapshot.profileId || session?.id !== snapshot.sessionId ||
+          snapshot.source !== getMeaningfulWorkspaceText() || this.editing()) return false;
+      for (const label of window.MAUWorkspaceDraft.reviewLabels) {
+        if (payload.fields[label] !== snapshot.payload.fields[label]) session.draftReview[label] = payload.fields[label];
+      }
+      const saved = markActiveSessionUpdated();
+      if (!saved && !isGuestProfileId(state.activeProfileId)) showSnackbar("The reviewed draft is available in this tab. Browser storage could not save it.");
+      renderInlineDraft();
+      return true;
+    }
+  };
+
+  function renderInlineDraft(editing = false) {
+    const container = $("chat-messages");
+    if (!container || state.outputMode !== "zoho") return;
+    const session = getActiveSession();
+    const snapshot = draftSnapshot();
+    const anchor = [...container.querySelectorAll(".message")].find(message => message.dataset.messageId === session?.draftMessageId);
+    if (snapshot && anchor && !anchor.querySelector(".ticket-result-card")) {
+      const fallback = document.createElement("div");
+      fallback.dataset.chatUi = "";
+      const parsed = parseTicketReply(window.MAUWorkspaceDraft.copyFields(snapshot.payload));
+      if (parsed) { fallback.innerHTML = renderTicketReply(parsed); anchor.append(fallback); }
+    }
+    const cards = [...container.querySelectorAll(".ticket-result-card")];
+    for (const card of cards) {
+      card.classList.remove("is-active-draft");
+      card.querySelectorAll("[data-draft-ui]").forEach(node => node.remove());
+    }
+    if (!session || !cards.length) return;
+    let active = cards.find(card => card.closest(".message")?.dataset.messageId === session.draftMessageId);
+    if (!active && snapshot && !session.draftMessageId) {
+      active = cards[cards.length-1];
+      session.draftMessageId = active.closest(".message")?.dataset.messageId || "";
+    }
+    for (const card of cards) {
+      const actions = card.querySelector(".result-action-set");
+      const isActive = card === active && !!snapshot;
+      const controls = document.createElement("span");
+      controls.className = "desk-draft-actions";
+      controls.dataset.chatUi = "";
+      controls.dataset.draftUi = "";
+      if (isActive && !editing) controls.append(chatButton("Edit draft","edit-draft"),chatButton("Fill Zoho Form","fill-draft"));
+      if (!isActive) controls.append(chatButton("Use as draft","use-draft"));
+      actions?.prepend(controls);
+    }
+    if (!active || !snapshot) return;
+    active.classList.add("is-active-draft");
+    const schema = window.MAUWorkspaceDraft;
+    const fields = snapshot.payload.fields;
+    const form = document.createElement("div");
+    form.className = "desk-draft";
+    form.dataset.chatUi = "";
+    form.dataset.draftUi = "";
+    if (editing) form.dataset.draftEditing = "";
+    const intake = window.MAUSandzTicketIntake;
+    const choices = {
+      Channel: intake?.channels, "Ticket Source": intake?.sources, "Support Level": intake?.levels,
+      "Account Name": snapshot.payload.accountChoices, "Ticket Category": ["Request","Incident"],
+      Priority: ["Low","Medium","High","Urgent"], Solutions: ["MS","SI"], "Severity Level": ["Sev1","Sev2","Sev3","Sev4"]
+    };
+    for (const group of schema.groups) {
+      const section = document.createElement("section");
+      section.className = "desk-form-section";
+      const title = document.createElement("h3");
+      title.textContent = group.name;
+      const grid = document.createElement("div");
+      grid.className = "desk-form-grid";
+      for (const label of group.fields) {
+        const item = document.createElement(editing && !schema.readOnly.has(label) ? "label" : "div");
+        item.className = schema.wide.has(label) ? "desk-field desk-field-wide" : "desk-field";
+        const heading = document.createElement("span");
+        heading.className = "desk-field-label";
+        heading.textContent = label;
+        item.append(heading);
+        const value = String(fields[label] || "");
+        if (editing && !schema.readOnly.has(label)) {
+          const options = choices[label];
+          let input;
+          if (options?.length) {
+            input = document.createElement("select");
+            for (const option of new Set(["",...options,value])) {
+              input.add(new Option(option || "Choose in Zoho",option));
+            }
+          } else {
+            input = document.createElement(label.includes("Description") ? "textarea" : "input");
+            if (input.tagName === "INPUT") input.type = label === "Email" ? "email" : "text";
+          }
+          input.value = value;
+          input.dataset.draftField = label;
+          item.append(input);
+        } else {
+          const content = document.createElement("span");
+          content.className = "desk-field-value";
+          content.textContent = value || (snapshot.payload.reviewFields?.includes(label) ? "Review in Zoho" : "—");
+          item.append(content);
+        }
+        grid.append(item);
+      }
+      section.append(title,grid);
+      form.append(section);
+    }
+    if (editing) {
+      const footer = document.createElement("div");
+      footer.className = "desk-draft-footer";
+      const error = document.createElement("p");
+      error.setAttribute("role","alert");
+      footer.append(error,chatButton("Cancel","cancel-draft"),chatButton("Save draft","save-draft"));
+      form.append(footer);
+    }
+    active.querySelector(".result-header").after(form);
+    if (editing) form.querySelector("[data-draft-field]")?.focus();
+  }
+
+  function setActiveDraft(message, raw) {
+    const session = getActiveSession();
+    const source = formatWorkspaceSpacing(repairText(raw).trim()
+      .replace(/^\x60{3}(?:text)?[ \t]*\r?\n|\r?\n\x60{3}[ \t]*$/gi,""));
+    if (!session || !source) return false;
+    const current = window.MAUGetTicketCustomerLock?.()?.key;
+    const candidate = window.MAUCustomerSafety?.sourceIdentity({ userText: source });
+    if (candidate?.ambiguous || (candidate?.key && current && candidate.key !== current)) {
+      showSnackbar("This draft belongs to a different customer. Open the original customer chat to use it.");
+      return false;
+    }
+    session.draftMessageId = message?.dataset.messageId || "";
+    session.draftReview = {};
+    setEditorText(source);
+    saveCurrentCodeToHistory(true);
+    updateSessionControls();
+    renderInlineDraft();
+    return true;
+  }
+
+  function saveInlineDraft(button) {
+    const form = button.closest("[data-draft-editing]");
+    const snapshot = draftSnapshot();
+    const session = getActiveSession();
+    if (!form || !snapshot || !session) return;
+    const inputs = [...form.querySelectorAll("[data-draft-field]")];
+    const invalid = inputs.find(input => !input.checkValidity());
+    if (invalid) { invalid.reportValidity(); return; }
+    const requested = Object.fromEntries(inputs.map(input => [input.dataset.draftField,input.value]));
+    const build = source => window.TicketAssistantZohoAutofill.buildZohoPayload(source,window.MAUGetTicketCustomerLock?.());
+    const result = window.MAUWorkspaceDraft.validateEdits(snapshot.source,requested,snapshot.payload,build,session.draftReview);
+    if (result.error) { form.querySelector("[role=alert]").textContent = result.error; return; }
+    setEditorText(result.source);
+    session.draftReview = result.review;
+    const saved = markActiveSessionUpdated();
+    saveCurrentCodeToHistory(true);
+    updateSessionControls();
+    renderInlineDraft();
+    showSnackbar(saved ? "Ticket draft saved." : "Ticket draft updated in this tab.");
+    $("chat-messages")?.querySelector(".is-active-draft [data-chat-action='edit-draft']")?.focus();
+  }
+
+  function editMessage(message) {
+    if (!message || message.classList.contains("is-editing-message")) return;
+    const editor = document.createElement("div");
+    editor.className = "desk-message-editor";
+    editor.dataset.chatUi = "";
+    const input = document.createElement("textarea");
+    input.setAttribute("aria-label","Edit saved message");
+    input.value = messageText(message);
+    const controls = document.createElement("div");
+    controls.append(chatButton("Cancel","cancel-message"),chatButton("Save edit","save-message"));
+    editor.append(input,controls);
+    message.classList.add("is-editing-message");
+    message.append(editor);
+    input.focus();
+  }
+
+  function finishMessageEdit(message, save) {
+    const editor = message?.querySelector(".desk-message-editor");
+    if (!editor) return;
+    if (save) {
+      const updated = editor.querySelector("textarea").value.trim();
+      if (!updated) { showSnackbar("Enter message text before saving."); return; }
+      if (updated !== messageText(message)) {
+        const bubble = message.querySelector(".message-bubble");
+        const footer = bubble.querySelector("[data-diff-index]")?.parentElement;
+        const role = message.classList.contains("user") ? "user" : "ai";
+        const mode = message.dataset.messageMode || (state.outputMode === "email" ? "email" : undefined);
+        bubble.innerHTML = formatMessageContent(updated,role,mode);
+        if (footer) bubble.append(footer);
+        message.dataset.editedAt = new Date().toISOString();
+        const saved = persistChatMessages();
+        showSnackbar(saved ? "Message edit saved." : "Message edited in this tab.");
+      }
+    }
+    editor.remove();
+    message.classList.remove("is-editing-message");
+    decorateMessage(message);
+    renderInlineDraft();
+    message.querySelector("[data-chat-action='edit-message']")?.focus();
+  }
+
+  async function copyChatSession() {
+    const session = getActiveSession();
+    if (!session) return;
+    const names = { zoho:"Zoho ticket",email:"Client email",qa:"Troubleshooting" };
+    const sections = [];
+    for (const [mode,name] of Object.entries(names)) {
+      const template = document.createElement("template");
+      template.innerHTML = mode === state.outputMode ? chatSnapshot() : session.modeChats[mode] || "";
+      const messages = [...template.content.querySelectorAll(".message")].map(message =>
+        (message.classList.contains("user") ? "You" : "MAU") + (message.dataset.editedAt ? " (edited)" : "") + ":\n" + messageText(message));
+      if (messages.length) sections.push(name+"\n\n"+messages.join("\n\n"));
+    }
+    const copied = sections.length && await copyResponseValue([session.name,...sections].join("\n\n"));
+    showSnackbar(copied ? "Chat copied." : "No chat text was copied.");
   }
 
   function persistChatMessages() {
@@ -2182,9 +2497,9 @@ Severity answer structure:
     const session = getActiveSession();
     if (!session) return;
     ensureModeChats(session);
-    session.modeChats[state.outputMode] = $("chat-messages") ? $("chat-messages").innerHTML : "";
+    session.modeChats[state.outputMode] = chatSnapshot();
     if (state.outputMode === 'zoho')session.chatMessages=session.modeChats.zoho;
-    markActiveSessionUpdated();
+    return markActiveSessionUpdated();
   }
 
   function persistConversation() {
@@ -3207,9 +3522,14 @@ Severity answer structure:
         text: Array.isArray(item.parts) ? item.parts.map(p => p.text || "").join("\n") : ""
       };
     }).filter(item => item.text);
+    const corrections = [...$("chat-messages").querySelectorAll(".message[data-edited-at]")]
+      .slice(-4).map(message => (message.classList.contains("user") ? "Employee" : "MAU")+": "+messageText(message).slice(0,1200));
+    const currentPrompt = corrections.length
+      ? prompt+"\n\nFor context, these messages were edited in this conversation. Use the revised text for follow-ups and preserve current customer verification.\n"+corrections.join("\n")
+      : prompt;
     const result = await window.MAUUserGemini.generate({
       model,
-      messages: history.concat([{role:"user", text:prompt, images}])
+      messages: history.concat([{role:"user", text:currentPrompt, images}])
     });
     if (!result.text) throw new Error("Gemini returned an empty response.");
     return result.text;
@@ -3217,6 +3537,10 @@ Severity answer structure:
 
   async function sendMessage() {
     if (state.isSending) return;
+    if ($("chat-messages").querySelector("[data-draft-editing],.is-editing-message")) {
+      showSnackbar("Save or cancel your edits before sending a message.");
+      return;
+    }
     const input = $("chat-input");
     const userText = String(input.value || "").trim();
     if (!userText && !state.attachments.some(a => a.status === 'ready' && a.file)) {
@@ -3365,12 +3689,19 @@ Severity answer structure:
         }
         state.pendingFreshAccountContext = false;
       }
-      addMessage(normalizedReply, "ai", {mode:mode});
+      const replyMessage = addMessage(normalizedReply, "ai", {mode:mode});
       if (classificationCorrections.length) {
         showSnackbar("Verified SANDZ ticket mapping: " + classificationCorrections.join(", "));
       }
       if (mode === "standard") {
         updateWorkspaceFromAssistantReply(normalizedReply);
+        const active = getActiveSession();
+        if (active) {
+          active.draftMessageId = replyMessage?.dataset.messageId || "";
+          markActiveSessionUpdated();
+        }
+        updateSessionControls();
+        renderInlineDraft();
         if (state.outputMode === 'zoho' && window.MAUTicketCompanions) {
           const companions=window.MAUTicketCompanions.create(normalizedReply, [focusedUserText, scopedContext.ocrText].filter(Boolean).join('\n\n'));
           // Companion drafts are created from this exact validated ticket;
@@ -3401,6 +3732,7 @@ Severity answer structure:
     const session = getActiveSession();
     if (session && state.outputMode === 'zoho') {
       // Current customer remains selected; other tabs remain independent.
+      session.draftMessageId = "";
       markActiveSessionUpdated();
     }
     showActiveCustomerLabel(session?.lastPromptedAccount||'');
@@ -3442,6 +3774,8 @@ Severity answer structure:
       $("chat-input").value = "";
     }
     showSnackbar(`Created ${session.name}.`);
+    $("chatHistoryDrawer")?.close();
+    $("navTickets")?.click();
   }
 
   function renameChatSession() {
@@ -3571,12 +3905,25 @@ Severity answer structure:
       $("chatCreateTicketBtn")?.addEventListener("click", () => $("createZohoTicketBtn")?.click());
       $("clear-chat-btn").addEventListener("click", openClearChatModal);
       $("confirmClearChatBtn").addEventListener("click", clearChatHistory);
-      $("chatSessionSelect").addEventListener("change", function (event) {
-        switchChatSession(event.target.value);
+      $("chatHistorySearch").addEventListener("input",updateSessionControls);
+      $("savedChatList").addEventListener("click", event => {
+        const button = event.target.closest("[data-session]");
+        if (!button) return;
+        switchChatSession(button.dataset.session);
+        $("chatHistoryDrawer").close();
+        $("navTickets").click();
       });
+      $("openChatHistoryBtn").addEventListener("click", () => {
+        $("deskHistoryDrawerSlot").append($("deskHistory"));
+        $("chatHistoryDrawer").showModal();
+        $("chatHistorySearch").focus();
+      });
+      $("closeChatHistoryBtn").addEventListener("click", () => $("chatHistoryDrawer").close());
+      $("chatHistoryDrawer").addEventListener("close", () => $("deskHistorySlot").append($("deskHistory")));
       $("newChatSessionBtn").addEventListener("click", createChatSession);
       $("renameChatSessionBtn").addEventListener("click", renameChatSession);
       $("deleteChatSessionBtn").addEventListener("click", deleteChatSession);
+      $("copyChatSessionBtn").addEventListener("click", copyChatSession);
       $("logoutProfileBtn").addEventListener("click", logoutProfile);
       $("sidebarSwitchProfileBtn")?.addEventListener("click", logoutProfile);
       $("attachImageBtn").addEventListener("click", function () { $("imageAttachmentInput").click(); });
@@ -3586,6 +3933,46 @@ Severity answer structure:
       });
       $("clearAttachmentsBtn").addEventListener("click", clearAttachments);
       $("chat-messages").addEventListener("click", async function (event) {
+        const actionButton = event.target.closest("[data-chat-action]");
+        if (actionButton) {
+          const message = actionButton.closest(".message");
+          const action = actionButton.dataset.chatAction;
+          switch (action) {
+            case "edit-message":
+              if ($("chat-messages").querySelector("[data-draft-editing],.is-editing-message")) {
+                showSnackbar("Save or cancel the current edit first.");
+              } else if (!state.isSending) editMessage(message);
+              break;
+            case "cancel-message":
+            case "save-message":
+              finishMessageEdit(message,action === "save-message");
+              break;
+            case "copy-message":
+              showSnackbar(await copyResponseValue(messageText(message)) ? "Message copied." : "Unable to copy this message.");
+              break;
+            case "use-draft":
+              if ($("chat-messages").querySelector("[data-draft-editing]")) {
+                showSnackbar("Save or cancel the current draft edits before opening another draft.");
+              } else if (!state.isSending) setActiveDraft(message,messageText(message));
+              break;
+            case "edit-draft":
+              if ($("chat-messages").querySelector(".is-editing-message")) {
+                showSnackbar("Save or cancel the message edit first.");
+              } else if (!state.isSending) renderInlineDraft(true);
+              break;
+            case "cancel-draft":
+              renderInlineDraft();
+              $("chat-messages").querySelector(".is-active-draft [data-chat-action='edit-draft']")?.focus();
+              break;
+            case "save-draft":
+              saveInlineDraft(actionButton);
+              break;
+            case "fill-draft":
+              $("createZohoTicketBtn").click();
+              break;
+          }
+          return;
+        }
         const numberButton = event.target.closest("[data-set-email-ticket]");
         if (numberButton) {
           const card=numberButton.closest('.client-email-result');
@@ -3652,7 +4039,8 @@ Severity answer structure:
         if (copyButton) {
           const card = copyButton.closest(".ticket-result-card, .client-email-result");
           const textArea = card && card.querySelector(copyButton.dataset.copyResult === "notes" ? ".result-notes-source" : ".result-raw-source");
-          const copied = await copyResponseValue(textArea ? textArea.value : "");
+          const active = copyButton.dataset.copyResult === "ticket" && card?.classList.contains("is-active-draft") ? draftSnapshot() : null;
+          const copied = await copyResponseValue(active ? window.MAUWorkspaceDraft.copyFields(active.payload) : textArea?.value || "");
           showSnackbar(copied ? "Copied. Paste into Zoho Desk after reviewing." : "Unable to copy automatically. Use View original text instead.");
           return;
         }

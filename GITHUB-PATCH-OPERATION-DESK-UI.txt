@@ -1,0 +1,7 @@
+MAU Operation Desk workspace redesign
+
+Apply to a site that already includes the v1.6.11 SANDZ automation and the extension startup fix.
+Extract into the repository root, the folder containing index.html. Commit the files and publish through the existing GitHub Pages workflow.
+Refresh MAU at the same site address and choose the same profile to access its existing saved chats.
+Use Edit draft on the active ticket card. Save draft applies edits to Copy Zoho fields and Fill Zoho Form.
+The included extension installer is v1.6.12. If that version is installed, keep it.

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="library/refresh.css">
   <link rel="stylesheet" href="library/account-reference.css">
   <link rel="stylesheet" href="library/output-improvements.css">
+  <link rel="stylesheet" href="library/workspace-ui.css?v=workspace-1">
 </head>
 <body>
   <div class="modal-overlay profile-overlay" id="profileOverlay">
@@ -78,7 +79,7 @@
   <div id="container">
     <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
       <div class="sidebar-top">
-        <div class="side-identity"><div class="side-identity-mark">M</div><div><strong>MAU Operation Desk</strong><small>Internal operations workspace</small></div></div>
+        <div class="side-identity"><div class="side-identity-mark" aria-hidden="true">M</div><strong>MAU Operation Desk</strong></div>
         
       </div>
       <div class="side-section">Workspace</div>
@@ -89,26 +90,31 @@
       <div class="side-section">Manage Services</div>
       <button type="button" class="side-link" id="navManagedTickets"><span class="side-icon">◫</span><span class="side-label">Managed Services Tickets</span></button>
       <button type="button" class="side-link" id="navCsa"><span class="side-icon">▤</span><span class="side-label">CSA Generator</span></button>
+      <div class="desk-history-slot" id="deskHistorySlot">
+        <section class="desk-history" id="deskHistory" aria-labelledby="deskHistoryTitle">
+          <div class="desk-history-heading"><h2 id="deskHistoryTitle">Saved chats</h2><button type="button" id="newChatSessionBtn" class="desk-button">New chat</button></div>
+          <input type="search" id="chatHistorySearch" aria-label="Search saved chats" placeholder="Search chats">
+          <div id="savedChatList" class="desk-history-list" aria-label="Saved chat sessions"></div>
+          <div class="desk-history-actions">
+            <button type="button" id="renameChatSessionBtn">Rename</button>
+            <button type="button" id="copyChatSessionBtn">Copy chat</button>
+            <button type="button" id="deleteChatSessionBtn">Delete</button>
+          </div>
+        </section>
+      </div>
       
       <button type="button" class="side-user-card" id="sidebarSwitchProfileBtn" title="Switch profile"><div class="side-user-avatar" id="sidebarProfileAvatar">M</div><div><strong id="sidebarProfileName">Select profile</strong><small>Switch profile</small></div></button>
     </aside>
     <div id="toolbar">
       <div class="toolbar-brand"><div class="toolbar-title" id="toolbarTitle">Ticket Workspace</div><span class="toolbar-divider">/</span><span class="toolbar-subtitle" id="toolbarSubtitle">Chat</span></div>
-      <div class="toolbar-center-switch" role="tablist" aria-label="View switcher">
-        <button type="button" class="toolbar-view-pill active" id="topSwitchTickets" aria-selected="true">Workspace</button>
-        <button type="button" class="toolbar-view-pill" id="topSwitchMonde" aria-selected="false">Monde Report</button>
-        <button type="button" class="toolbar-view-pill" id="topSwitchFollowup" aria-selected="false">Viber Follow-up</button>
-        <button type="button" class="toolbar-view-pill" id="topSwitchManaged" aria-selected="false">Managed Tickets</button>
-        <button type="button" class="toolbar-view-pill" id="topSwitchCsa" aria-selected="false">CSA Generator</button>
-      </div>
       <div class="toolbar-actions">
+        <button type="button" class="desk-button desk-history-trigger" id="openChatHistoryBtn" aria-controls="chatHistoryDrawer" aria-haspopup="dialog">Saved chats</button>
         <button type="button" class="theme-toggle" id="themePreferenceButton" aria-label="Switch to dark mode" title="Switch appearance"><span id="themePreferenceIcon">☾</span><span id="themePreferenceText">Dark mode</span></button>
         <button type="button" class="toolbar-ai-launch" id="openTeamAiBtn" title="Jump to the AI assistant"><span class="status-dot" aria-hidden="true"></span> AI assistant</button>
         <button type="button" class="toolbar-key-button" id="toolbarApiKeyBtn" title="Set your Gemini API key and view usage">API key <span id="toolbarApiStatus">Not set</span></button>
         <div class="profile-status" id="profileStatus" hidden><span class="profile-status-label">Profile</span><span class="profile-status-name" id="activeProfileName">Guest</span><button class="toolbar-btn profile-logout-btn" id="logoutProfileBtn" title="Switch profile">Switch</button></div>
         <details class="toolbar-more"><summary>Workspace tools <span aria-hidden="true">⌄</span></summary>
           <div class="toolbar-menu">
-            <label class="menu-label">Saved ticket sessions</label><div class="session-controls"><select id="chatSessionSelect" aria-label="Saved chat sessions"></select><button class="toolbar-btn" id="newChatSessionBtn">New</button><button class="toolbar-btn" id="renameChatSessionBtn">Rename</button><button class="toolbar-btn" id="deleteChatSessionBtn">Delete</button></div>
             <div class="toolbar-menu-grid"><button class="toolbar-btn" onclick="toggleTheme()">Theme</button><button class="toolbar-btn" onclick="openDocumentationModal()">Docs</button><button class="toolbar-btn api-btn" onclick="openApiModal()">API key & usage</button><button class="toolbar-btn assistant-btn" onclick="toggleDisplayChatBotContainer()">Open chat</button><button type="button" class="toolbar-btn" id="openAccountReferenceBtn">Account reference</button><button type="button" class="toolbar-btn" id="openZohoExtensionSettingsBtn">Zoho extension</button></div>
           </div>
         </details>
@@ -197,6 +203,10 @@
   </div>
 
 
+  <dialog id="chatHistoryDrawer" class="desk-history-drawer" aria-labelledby="deskHistoryTitle">
+    <button type="button" class="desk-button" id="closeChatHistoryBtn">Close</button>
+    <div id="deskHistoryDrawerSlot"></div>
+  </dialog>
   <div id="zohoExtensionOverlay" class="zoho-extension-overlay" hidden>
     <section class="zoho-extension-dialog" role="dialog" aria-modal="true" aria-labelledby="zohoExtensionTitle">
       <div class="zoho-extension-heading"><h2 id="zohoExtensionTitle"><span id="zohoExtensionHeadingText">Set up Zoho autofill</span> <span class="zoho-extension-version">v1.6.12</span></h2><button type="button" id="closeZohoExtensionGuide" class="zoho-extension-x" aria-label="Close">×</button></div>
@@ -273,11 +283,12 @@
   <script src="library/zoho-dropdown-map.js"></script>
   <script src="library/ticket-consistency.js"></script>
   <script src="library/ticket-companions.js"></script>
-  <script src="library/init.js"></script>
+  <script src="library/workspace-draft.js?v=workspace-1"></script>
+  <script src="library/init.js?v=workspace-1"></script>
   <script src="library/mau-extension-version.js"></script>
   <script src="library/zoho-extension-setup.js?v=1.6.11-setup.1"></script>
-  <script src="library/zoho-ui-autofill.js"></script>
-  <script src="library/navigation.js"></script>
+  <script src="library/zoho-ui-autofill.js?v=workspace-1"></script>
+  <script src="library/navigation.js?v=workspace-1"></script>
   <script src="library/account-reference.js"></script>
   <script>
     (function () {

@@ -6,11 +6,6 @@
   const followup=document.getElementById('navFollowup');
   const csa=document.getElementById('navCsa');
   const managed=document.getElementById('navManagedTickets');
-  const topTickets=document.getElementById('topSwitchTickets');
-  const topMonde=document.getElementById('topSwitchMonde');
-  const topFollowup=document.getElementById('topSwitchFollowup');
-  const topCsa=document.getElementById('topSwitchCsa');
-  const topManaged=document.getElementById('topSwitchManaged');
   const newWorkspace=document.getElementById('sidebarNewWorkspaceBtn');
   const main=document.getElementById('mainArea');
   const reporting=document.getElementById('reportingPane');
@@ -20,14 +15,11 @@
   const status=document.getElementById('statusBar');
 
   function syncViewButtons(view){
-    [[tickets,topTickets,'tickets'],[monde,topMonde,'monde'],[followup,topFollowup,'followup'],[managed,topManaged,'managed'],[csa,topCsa,'csa']].forEach(([a,b,target])=>{
-      for(const el of [a,b]){
-        if(!el)continue;
-        const active=view===target;
-        el.classList.toggle('active',active);
-        el.setAttribute('aria-selected',String(active));
-        el.setAttribute('aria-current',active?'page':'false');
-      }
+    [[tickets,'tickets'],[monde,'monde'],[followup,'followup'],[managed,'managed'],[csa,'csa']].forEach(([el,target])=>{
+      if(!el)return;
+      const active=view===target;
+      el.classList.toggle('active',active);
+      el.setAttribute('aria-current',active?'page':'false');
     });
   }
 
@@ -48,7 +40,7 @@
       csa:'CSA Generator'
     })[view];
     document.getElementById('toolbarSubtitle').textContent=({
-      tickets:'Chat',
+      tickets:'',
       monde:'Daily Zerto monitoring report',
       followup:'Zoho ticket status updates from CSV',
       managed:'Prepare and autofill Managed Services tickets',
@@ -72,11 +64,6 @@
   followup?.addEventListener('click',()=>activate('followup'));
   csa?.addEventListener('click',()=>activate('csa'));
   managed?.addEventListener('click',()=>activate('managed'));
-  topTickets?.addEventListener('click',()=>activate('tickets'));
-  topMonde?.addEventListener('click',()=>activate('monde'));
-  topFollowup?.addEventListener('click',()=>activate('followup'));
-  topCsa?.addEventListener('click',()=>activate('csa'));
-  topManaged?.addEventListener('click',()=>activate('managed'));
 
   if(newWorkspace)newWorkspace.addEventListener('click',()=>{
     activate('tickets');
