@@ -50,13 +50,13 @@
   const app = document.getElementById("lab");
   const arcade = window.SupportLabArcade;
   const sound = window.SupportLabSound;
+  const puzzles = window.SupportLabPuzzleBank;
   let profile = "guest";
   let progress = {};
   let storageAvailable = true;
   let run;
   let floor;
   let visible = window.parent === window;
-  sound.setActive(visible);
 
   function loadProgress() {
     const key = storageKey(profile);
@@ -110,18 +110,18 @@
   }
 
   function musicButton() {
-    const control = button("", async () => {
-      control.disabled = true;
-      await sound.toggle();
-      refresh();
-      control.disabled = false;
+    const control = button("", () => {
+      sound.toggle();
+      app.querySelectorAll(".lab-music").forEach(updateMusicButton);
     }, "lab-button lab-music");
-    function refresh() {
-      control.setAttribute("aria-pressed", String(sound.enabled));
-      control.textContent = sound.enabled ? "♪ Music on" : "♪ Music off";
-    }
-    refresh();
+    updateMusicButton(control);
     return control;
+  }
+
+  function updateMusicButton(control) {
+    control.setAttribute("aria-pressed", String(sound.enabled));
+    control.textContent = sound.enabled ? "♪ Music on" : "♪ Music off";
+    control.title = run ? "Toggle music and sound effects" : "Music starts when you begin a case";
   }
 
   function setView(elements, focus) {
@@ -134,11 +134,12 @@
 
   function showLibrary(focus = true) {
     run = null;
+    sound.setActive(false);
     const title = heading("h1", "Support Lab");
     const intro = node("div", "lab-intro");
     const next = scenarios.find(scenario => progress[scenario.id] === undefined) || scenarios[0];
     intro.append(node("p", "lab-label", "L1 / L1.5 technical support"), title,
-      node("p", "lab-intro-copy", "Walk the support floor, collect evidence, and solve fictional tickets."));
+      node("p", "lab-intro-copy", "Walk the support floor, collect clues, and use the dispatch console to solve each case."));
     const heroActions = node("div", "lab-hero-actions");
     heroActions.append(button("▶  Play " + (Object.keys(progress).length ? "next case" : "first case"), () => begin(next), "lab-button lab-play"),
       musicButton());
@@ -182,11 +183,12 @@
 
   function begin(scenario) {
     run = { scenario, answers: [] };
+    sound.setActive(visible);
     const title = heading("h1", scenario.title);
     const header = caseHeader("Collect the evidence", title);
     const room = node("section", "arcade-room");
     setView([header, room], title);
-    floor = arcade.mount(room, scenario, () => showDecision(0), sound, visible);
+    floor = arcade.mount(room, scenario, { onDispatch: showPuzzle, sound, active: visible, musicButton: musicButton() });
     room.querySelector("canvas:not([hidden])")?.focus({ preventScroll: true });
   }
 
@@ -204,7 +206,7 @@
     return evidence;
   }
 
-  function caseHeader(stage, title = node("h1", "", run.scenario.title)) {
+  function caseHeader(stage, title) {
     const header = node("header", "lab-case-header");
     const bar = node("div", "lab-case-bar");
     bar.append(button("← All cases", () => showLibrary(), "lab-button lab-outlined"), node("p", "lab-label", stage));
@@ -214,10 +216,16 @@
     return header;
   }
 
-  function caseLayout(stage, panel, focus) {
-    const content = node("div", "lab-case-grid");
-    content.append(evidencePanel(), panel);
-    setView([caseHeader(stage), content], focus);
+  function showConsoleStage(stage, panel, focus) {
+    const files = node("details", "arcade-case-file");
+    files.append(node("summary", "", "Review case clues"), evidencePanel());
+    floor.renderConsole(stage, [files, panel], focus);
+  }
+
+  function showPuzzle() {
+    const puzzle = puzzles[run.scenario.id];
+    const { panel, title } = window.SupportLabPuzzle.render(puzzle, sound, () => showDecision(0));
+    showConsoleStage("Evidence puzzle", panel, title);
   }
 
   function showDecision(index) {
@@ -267,7 +275,7 @@
       feedback.focus();
     });
     panel.append(title, form);
-    caseLayout("Decision " + (index + 1) + " of " + run.scenario.decisions.length, panel, title);
+    showConsoleStage("Decision " + (index + 1) + " of " + run.scenario.decisions.length, panel, title);
   }
 
   function showWriting() {
@@ -299,7 +307,7 @@
     example.append(node("summary", "", "Reveal a sample response"), node("p", "lab-example", writing.example));
     panel.append(title, node("p", "lab-muted", writing.prompt), label, note, draft, rubric, example,
       button("Finish case", () => showResult(draft.value.trim()), "lab-button lab-primary"));
-    caseLayout("Write a response", panel, title);
+    showConsoleStage("Write the handoff", panel, title);
   }
 
   function showResult(draft) {
@@ -337,7 +345,7 @@
     actions.append(button("Replay case", () => begin(scenario), "lab-button lab-primary"),
       button("Choose another case", () => showLibrary(), "lab-button lab-outlined"));
     panel.append(node("p", "lab-reference", "Based on " + scenario.reference + "."), actions);
-    caseLayout("Case review", panel, title);
+    showConsoleStage("Case complete", panel, title);
   }
 
   window.addEventListener("message", event => {
@@ -347,7 +355,7 @@
     if (message?.type === "MAU_LAB_VISIBILITY") {
       visible = Boolean(message.active);
       floor?.setActive(visible);
-      sound.setActive(visible);
+      sound.setActive(visible && Boolean(run));
     }
     if (message?.type === "MAU_LAB_PROFILE" && typeof message.profileId === "string" && message.profileId !== profile) {
       profile = message.profileId;

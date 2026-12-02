@@ -208,7 +208,7 @@
     return canvas;
   }
 
-  function mount(container, scenario, finish, sound, active) {
+  function mount(container, scenario, { onDispatch, sound, active, musicButton }) {
     const room = layouts[scenario.area];
     const stations = room.stations.slice(0, scenario.evidence.length);
     const clues = new Set();
@@ -256,11 +256,11 @@
     keys.append(left, right, jumpButton, control("Inspect", interact, "lab-button lab-primary"));
 
     const accessible = element("details", "arcade-access");
-    accessible.append(element("summary", "", "Read clues without movement"));
+    accessible.append(element("summary", "", "Use terminals without movement"));
     const evidenceButtons = element("div", "arcade-access-choices");
     const access = scenario.evidence.map(([label], index) =>
       control(label, event => inspect(index, event.currentTarget)));
-    const openDispatch = control("Open dispatch", () => dispatchCase(), "lab-button lab-primary");
+    const openDispatch = control("Open dispatch", event => dispatchCase(event.currentTarget), "lab-button lab-primary");
     evidenceButtons.append(...access, openDispatch);
     accessible.append(evidenceButtons);
 
@@ -271,10 +271,27 @@
     const body = element("p");
     const done = control("Back to the floor", () => dialog.close(), "lab-button lab-primary");
     dialog.append(title, body, done);
-    dialog.addEventListener("close", () => {
+    dialog.addEventListener("close", restoreFocus);
+
+    const consoleDialog = element("dialog", "arcade-console");
+    const consoleHeader = element("header", "arcade-console-header");
+    const consoleTitle = element("h2", "", "Dispatch console");
+    consoleTitle.id = "arcade-console-title";
+    consoleDialog.setAttribute("aria-labelledby", consoleTitle.id);
+    const stage = element("p", "arcade-console-stage");
+    const badge = element("div", "arcade-console-label");
+    badge.append(consoleTitle, stage);
+    const consoleActions = element("div", "arcade-console-actions");
+    consoleActions.append(musicButton, control("Return to floor", () => consoleDialog.close()));
+    const consoleBody = element("div", "arcade-console-body");
+    consoleHeader.append(badge, consoleActions);
+    consoleDialog.append(consoleHeader, consoleBody);
+    consoleDialog.addEventListener("close", restoreFocus);
+
+    function restoreFocus() {
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-    });
-    container.append(header, board, keys, help, status, accessible, dialog);
+    }
+    container.append(header, board, keys, help, status, accessible, dialog, consoleDialog);
     if (!ctx) {
       accessible.open = true;
       board.hidden = keys.hidden = help.hidden = true;
@@ -297,7 +314,7 @@
     }
 
     function inspect(index, opener) {
-      if (dialog.open) return;
+      if (dialog.open || consoleDialog.open) return;
       if (!clues.has(index)) {
         clues.add(index);
         const { x, y } = stations[index];
@@ -315,22 +332,30 @@
       done.focus();
     }
 
-    function dispatchCase() {
+    function dispatchCase(opener) {
       if (clues.size !== stations.length) {
         status.textContent = "Read the remaining clues to unlock dispatch.";
         return;
       }
-      sound.effect("clear");
-      finish();
+      if (dialog.open || consoleDialog.open) return;
+      returnFocus = opener;
+      resetInput();
+      consoleDialog.showModal();
+      if (!consoleBody.childElementCount) {
+        sound.effect("clue");
+        onDispatch();
+      } else {
+        consoleBody.querySelector("h2[tabindex]")?.focus({ preventScroll: true });
+      }
     }
 
     function interact() {
-      if (!active || dialog.open) return;
+      if (!active || dialog.open || consoleDialog.open) return;
       const index = stations.findIndex(station => withinReach(player, station));
       if (index !== -1) {
         inspect(index, canvas);
       } else if (withinReach(player, dispatch, 27)) {
-        dispatchCase();
+        dispatchCase(canvas);
       } else {
         status.textContent = "Move closer to a terminal to inspect it.";
       }
@@ -343,7 +368,7 @@
     }
 
     function requestJump() {
-      if (active && !dialog.open && player.grounded) {
+      if (active && !dialog.open && !consoleDialog.open && player.grounded) {
         jump = true;
         sound.effect("jump");
       }
@@ -387,7 +412,7 @@
     function tick(now) {
       const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.03) : 0;
       lastTime = now;
-      if (!dialog.open) {
+      if (!dialog.open && !consoleDialog.open) {
         const held = [...inputs].map(key => movementKeys.get(key) || key);
         const direction = (Number(held.includes(1)) - Number(held.includes(-1))) || (now < tapUntil ? tapDirection : 0);
         if (!advance(player, room.decks, direction, jump, dt)) {
@@ -425,6 +450,16 @@
     sync();
     return {
       setActive(value) { active = value; sync(); },
+      renderConsole(label, nodes, focus) {
+        stage.textContent = label;
+        consoleBody.replaceChildren(...nodes);
+        consoleBody.scrollTop = 0;
+        if (label === "Case complete") {
+          status.textContent = "Case complete. Reopen dispatch to review your results.";
+          emit(dispatch.x, dispatch.y - 27, "#a8fbe0");
+        }
+        focus?.focus({ preventScroll: true });
+      },
       dispose() { events.abort(); cancelAnimationFrame(frame); }
     };
   }

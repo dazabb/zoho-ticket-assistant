@@ -16,8 +16,8 @@
   let timer;
   let step = 0;
   let nextBeat = 0;
-  let enabled = false;
-  let active = true;
+  let enabled = true;
+  let active = false;
 
   function note(pitch, time, length, type, level) {
     const oscillator = context.createOscillator();
@@ -45,10 +45,15 @@
   }
 
   function sync() {
-    if (!context) return;
     clearInterval(timer);
     if (!enabled || !active || document.hidden) {
-      context.suspend().catch(() => {});
+      context?.suspend().catch(() => {});
+      return;
+    }
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      context ||= new Audio();
+    } catch (_) {
       return;
     }
     context.resume().catch(() => {});
@@ -57,22 +62,9 @@
     schedule();
   }
 
-  async function toggle() {
-    if (enabled) {
-      enabled = false;
-      sync();
-      return false;
-    }
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      context ||= new Audio();
-      await context.resume();
-      enabled = context.state === "running";
-      sync();
-      return enabled;
-    } catch (_) {
-      return false;
-    }
+  function toggle() {
+    enabled = !enabled;
+    sync();
   }
 
   function effect(kind) {
