@@ -56,6 +56,7 @@
   let storageAvailable = true;
   let run;
   let floor;
+  let simulator;
   let visible = window.parent === window;
 
   function loadProgress() {
@@ -127,6 +128,7 @@
   function setView(elements, focus) {
     floor?.dispose();
     floor = null;
+    simulator = null;
     app.replaceChildren(...elements);
     window.scrollTo(0, 0);
     focus?.focus({ preventScroll: true });
@@ -139,7 +141,7 @@
     const intro = node("div", "lab-intro");
     const next = scenarios.find(scenario => progress[scenario.id] === undefined) || scenarios[0];
     intro.append(node("p", "lab-label", "L1 / L1.5 technical support"), title,
-      node("p", "lab-intro-copy", "Walk the support floor, collect clues, and use the dispatch console to solve each case."));
+      node("p", "lab-intro-copy", "Each case is a different IT simulation. Play directly or find the case clues on the 2D floor."));
     const heroActions = node("div", "lab-hero-actions");
     heroActions.append(button("▶  Play " + (Object.keys(progress).length ? "next case" : "first case"), () => begin(next), "lab-button lab-play"),
       musicButton());
@@ -172,24 +174,40 @@
       const foot = node("div", "lab-card-footer");
       const play = button(best === undefined ? "Start case" : "Replay case", () => begin(scenario), "lab-button lab-outlined");
       play.setAttribute("aria-label", play.textContent + " · " + scenario.title);
+      const explore = button("2D route", () => begin(scenario, true), "lab-button lab-outlined");
+      explore.setAttribute("aria-label", "2D route · " + scenario.title);
+      const actions = node("div", "lab-card-actions");
+      actions.append(play, explore);
       const status = best === undefined ? scenario.decisions.length + " decisions" : "Best " + best + "/" + scenario.decisions.length;
-      foot.append(node("span", "lab-muted", status), play);
-      card.append(meta, node("h3", "", scenario.title), node("p", "", scenario.summary), foot);
+      foot.append(node("span", "lab-muted", status), actions);
+      card.append(meta, node("h3", "", scenario.title), node("p", "", scenario.summary),
+        node("p", "lab-card-mission", puzzles[scenario.id].label), foot);
       grid.append(card);
     }
     catalog.append(catalogTitle, grid);
     setView([hero, catalog], focus ? title : null);
   }
 
-  function begin(scenario) {
-    run = { scenario, answers: [] };
+  function begin(scenario, useArcade = false) {
+    run = { scenario, answers: [], useArcade };
     sound.setActive(visible);
     const title = heading("h1", scenario.title);
-    const header = caseHeader("Collect the evidence", title);
-    const room = node("section", "arcade-room");
+    const header = caseHeader(useArcade ? "Collect the evidence" : puzzles[scenario.id].label, title);
+    const room = node("section", useArcade ? "arcade-room" : "mission-console");
     setView([header, room], title);
-    floor = arcade.mount(room, scenario, { onDispatch: showPuzzle, sound, active: visible, musicButton: musicButton() });
-    room.querySelector("canvas:not([hidden])")?.focus({ preventScroll: true });
+    if (useArcade) {
+      floor = arcade.mount(room, scenario, { onDispatch: showPuzzle, sound, active: visible, musicButton: musicButton() });
+      room.querySelector("canvas")?.focus({ preventScroll: true });
+      return;
+    }
+    const top = node("header", "arcade-console-header");
+    const stage = node("p", "arcade-console-stage");
+    stage.setAttribute("role", "status");
+    top.append(node("h2", "", "Case console"), stage);
+    const body = node("div", "arcade-console-body");
+    room.append(top, body);
+    simulator = { stage, body };
+    showPuzzle();
   }
 
   function evidencePanel() {
@@ -219,13 +237,19 @@
   function showConsoleStage(stage, panel, focus) {
     const files = node("details", "arcade-case-file");
     files.append(node("summary", "", "Review case clues"), evidencePanel());
-    floor.renderConsole(stage, [files, panel], focus);
+    if (floor) {
+      floor.renderConsole(stage, [files, panel], focus);
+      return;
+    }
+    simulator.stage.textContent = stage;
+    simulator.body.replaceChildren(files, panel);
+    focus.focus({ preventScroll: false });
   }
 
   function showPuzzle() {
     const puzzle = puzzles[run.scenario.id];
     const { panel, title } = window.SupportLabPuzzle.render(puzzle, sound, () => showDecision(0));
-    showConsoleStage("Evidence puzzle", panel, title);
+    showConsoleStage("Case simulation", panel, title);
   }
 
   function showDecision(index) {
@@ -313,7 +337,7 @@
   function showResult(draft) {
     recordResult();
     sound.effect("clear");
-    const { scenario, answers } = run;
+    const { scenario, answers, useArcade } = run;
     const panel = node("section", "lab-panel lab-task lab-cleared");
     const title = heading("h2", "Case complete");
     const total = scenario.decisions.length;
@@ -342,7 +366,7 @@
       panel.append(response);
     }
     const actions = node("div", "lab-result-actions");
-    actions.append(button("Replay case", () => begin(scenario), "lab-button lab-primary"),
+    actions.append(button("Replay case", () => begin(scenario, useArcade), "lab-button lab-primary"),
       button("Choose another case", () => showLibrary(), "lab-button lab-outlined"));
     panel.append(node("p", "lab-reference", "Based on " + scenario.reference + "."), actions);
     showConsoleStage("Case complete", panel, title);
