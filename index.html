@@ -6,7 +6,7 @@
   <link rel="icon" href="library/rte-icon.png" type="image/x-icon">
   <link rel="stylesheet" href="library/design.css">
   <title>MAU Operation Desk — Ticket Assistant</title>
-  <link rel="stylesheet" href="library/refresh.css">
+  <link rel="stylesheet" href="library/refresh.css?v=support-lab-1">
   <link rel="stylesheet" href="library/account-reference.css">
   <link rel="stylesheet" href="library/output-improvements.css">
   <link rel="stylesheet" href="library/workspace-ui.css?v=workspace-2">
@@ -85,6 +85,7 @@
       </div>
       <div class="side-section">Workspace</div>
       <button type="button" class="side-link active" id="navTickets" aria-current="page"><span class="side-icon">◫</span><span class="side-label">Ticket Workspace</span></button>
+      <button type="button" class="side-link" id="navSupportLab"><span class="side-icon" aria-hidden="true">◇</span><span class="side-label">Support Lab</span></button>
       <div class="side-section">Reporting</div>
       <button type="button" class="side-link" id="navMonde"><span class="side-icon">◉</span><span class="side-label">Monde Nissin</span></button>
       <button type="button" class="side-link" id="navFollowup"><span class="side-icon">☷</span><span class="side-label">Viber Follow-up</span></button>
@@ -200,6 +201,9 @@
     <section id="csaPane" aria-label="Managed Services CSA Generator" hidden>
       <iframe id="csaFrame" src="managed-services/csa-generator/index.html" title="CSA document generator" loading="lazy"></iframe>
     </section>
+    <section id="supportLabPane" aria-label="Support Lab" hidden>
+      <iframe id="supportLabFrame" src="support-lab/index.html" title="L1 and L1.5 training cases" loading="lazy"></iframe>
+    </section>
     <div id="statusBar" class="statusbardesign"></div>
   </div>
 
@@ -289,7 +293,7 @@
   <script src="library/mau-extension-version.js"></script>
   <script src="library/zoho-extension-setup.js?v=1.6.11-setup.1"></script>
   <script src="library/zoho-ui-autofill.js?v=workspace-2"></script>
-  <script src="library/navigation.js?v=workspace-1"></script>
+  <script src="library/navigation.js?v=support-lab-1"></script>
   <script src="library/account-reference.js"></script>
   <script src="library/help-center.js?v=help-2"></script>
   <script>

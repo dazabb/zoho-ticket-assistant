@@ -511,3 +511,6 @@ body.theme-dark .zoho-extension-intro{color:#b4becc}
 #managedTicketPane[hidden]{display:none!important}
 body.theme-dark #managedTicketPane,body.theme-dark #managedTicketFrame{background:#1b1d22}
 @media(max-width:850px){#managedTicketPane{padding:0 10px 12px}}
+
+#supportLabPane { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
+#supportLabFrame { display: block; width: 100%; min-height: 0; border: 0; }

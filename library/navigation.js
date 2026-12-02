@@ -6,16 +6,18 @@
   const followup=document.getElementById('navFollowup');
   const csa=document.getElementById('navCsa');
   const managed=document.getElementById('navManagedTickets');
+  const lab=document.getElementById('navSupportLab');
   const newWorkspace=document.getElementById('sidebarNewWorkspaceBtn');
   const main=document.getElementById('mainArea');
   const reporting=document.getElementById('reportingPane');
   const followupPane=document.getElementById('followupPane');
   const csaPane=document.getElementById('csaPane');
   const managedPane=document.getElementById('managedTicketPane');
+  const labPane=document.getElementById('supportLabPane');
   const status=document.getElementById('statusBar');
 
   function syncViewButtons(view){
-    [[tickets,'tickets'],[monde,'monde'],[followup,'followup'],[managed,'managed'],[csa,'csa']].forEach(([el,target])=>{
+    [[tickets,'tickets'],[monde,'monde'],[followup,'followup'],[managed,'managed'],[csa,'csa'],[lab,'lab']].forEach(([el,target])=>{
       if(!el)return;
       const active=view===target;
       el.classList.toggle('active',active);
@@ -29,6 +31,7 @@
     followupPane.hidden=view!=='followup';
     csaPane.hidden=view!=='csa';
     managedPane.hidden=view!=='managed';
+    if(labPane)labPane.hidden=view!=='lab';
     status.hidden=view!=='tickets';
     syncViewButtons(view);
 
@@ -37,14 +40,16 @@
       monde:'Monde Nissin Report',
       followup:'Viber Follow-up',
       managed:'Managed Services Tickets',
-      csa:'CSA Generator'
+      csa:'CSA Generator',
+      lab:'Support Lab'
     })[view];
     document.getElementById('toolbarSubtitle').textContent=({
       tickets:'',
       monde:'Daily Zerto monitoring report',
       followup:'Zoho ticket status updates from CSV',
       managed:'Prepare and autofill Managed Services tickets',
-      csa:'Managed Services document generation'
+      csa:'Managed Services document generation',
+      lab:'L1 and L1.5 practice cases'
     })[view];
 
     if(view==='tickets'&&window.editor&&typeof window.editor.resize==='function')requestAnimationFrame(()=>window.editor.resize());
@@ -53,10 +58,11 @@
       monde:'#reporting/monde',
       followup:'#reporting/viber-followup',
       managed:'#managed-services/tickets',
-      csa:'#managed-services/csa-generator'
+      csa:'#managed-services/csa-generator',
+      lab:'#support-lab'
     })[view];
     if(window.location.hash!==newHash)history.replaceState(null,'',newHash);
-    if(view==='followup'||view==='csa'||view==='managed')syncThemePreferenceButton();
+    if(view==='followup'||view==='csa'||view==='managed'||view==='lab')syncThemePreferenceButton();
   }
 
   tickets?.addEventListener('click',()=>activate('tickets'));
@@ -64,6 +70,7 @@
   followup?.addEventListener('click',()=>activate('followup'));
   csa?.addEventListener('click',()=>activate('csa'));
   managed?.addEventListener('click',()=>activate('managed'));
+  lab?.addEventListener('click',()=>activate('lab'));
 
   if(newWorkspace)newWorkspace.addEventListener('click',()=>{
     activate('tickets');
@@ -82,6 +89,7 @@
   const themeButton=document.getElementById('themePreferenceButton');
   const themeLabel=document.getElementById('themePreferenceText');
   const themeIcon=document.getElementById('themePreferenceIcon');
+  const frames=['mondeFrame','followupFrame','csaFrame','managedTicketFrame','supportLabFrame'];
   window.syncThemePreferenceButton=function(){
     const isDark=document.body.classList.contains('theme-dark');
     if(themeButton){
@@ -91,7 +99,7 @@
     }
     if(themeLabel)themeLabel.textContent=isDark?'Light mode':'Dark mode';
     if(themeIcon)themeIcon.textContent=isDark?'☀':'☾';
-    ['mondeFrame','followupFrame','csaFrame','managedTicketFrame'].forEach(id=>{
+    frames.forEach(id=>{
       const frame=document.getElementById(id);
       if(frame && frame.contentWindow){
         frame.contentWindow.postMessage({type:'MAU_APPEARANCE',dark:isDark},'*');
@@ -113,16 +121,23 @@
     const frame=document.getElementById('mondeFrame');
     if(frame?.contentWindow)frame.contentWindow.postMessage({type:'MAU_PROFILE',profileId:window.MAUActiveProfileId||'guest'},'*');
   }
-  for(const id of ['mondeFrame','followupFrame','csaFrame','managedTicketFrame']){
+  function sendLabProfile(){
+    const frame=document.getElementById('supportLabFrame');
+    frame?.contentWindow?.postMessage({type:'MAU_LAB_PROFILE',profileId:window.MAUActiveProfileId||'guest'},
+      location.protocol==='file:'||location.origin==='null'?'*':location.origin);
+  }
+  for(const id of frames){
     const frame=document.getElementById(id);
     if(frame)frame.addEventListener('load',()=>{
       window.syncThemePreferenceButton();
       if(id==='mondeFrame')sendMondeProfile();
       if(id==='managedTicketFrame') sendManagedProfile();
+      if(id==='supportLabFrame') sendLabProfile();
     });
   }
   window.addEventListener('mau:profilechange',sendMondeProfile);
   window.addEventListener('mau:profilechange',sendManagedProfile);
+  window.addEventListener('mau:profilechange',sendLabProfile);
   window.syncThemePreferenceButton();
 
   const aiButton=document.getElementById('openTeamAiBtn');
@@ -170,5 +185,9 @@
   });
 
   const hash=location.hash;
-  activate(hash.includes('managed-services/tickets')?'managed':hash.includes('managed-services/csa-generator')?'csa':hash.includes('reporting/viber-followup')?'followup':hash.includes('reporting/monde')?'monde':'tickets');
+  if(hash==='#support-lab' && labPane){
+    activate('lab');
+  }else{
+    activate(hash.includes('managed-services/tickets')?'managed':hash.includes('managed-services/csa-generator')?'csa':hash.includes('reporting/viber-followup')?'followup':hash.includes('reporting/monde')?'monde':'tickets');
+  }
 })();
