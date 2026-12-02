@@ -38,6 +38,7 @@
 .arcade-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 15px; background: #163247; color: #e9f8fb; }
 .arcade-top h2 { font-size: 1rem; }
 .arcade-count { font-size: .85rem; font-weight: 700; color: #a6f2dc; font-variant-numeric: tabular-nums; }
+.arcade-route-tip { padding: 8px 15px; background: var(--teal-tint); color: var(--teal); font-size: .9rem; }
 .arcade-board { background: #0b1829; color: #eaf8fa; }
 .arcade-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .arcade-canvas:focus-visible { outline: 3px solid #a6f2dc; outline-offset: -3px; }
@@ -66,7 +67,7 @@
 .arcade-clue h2 { font-size: 1.25rem; margin-bottom: 12px; }
 .arcade-clue p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 16px; }
 
-.arcade-console, .mission-console {
+.arcade-console {
   --surface: #172f40;
   --quiet-surface: #213e50;
   --text: #e6f7fb;
@@ -114,7 +115,7 @@
 .arcade-case-file > summary { cursor: pointer; color: var(--teal); font-weight: 650; }
 .arcade-case-file .lab-evidence { margin-top: 8px; border: 0; padding: 10px; }
 .arcade-case-file .lab-evidence h2 { margin-bottom: 8px; }
-.arcade-console .lab-task, .mission-console .lab-task { padding: clamp(13px, 3vw, 22px); }
+.arcade-console .lab-task { padding: clamp(13px, 3vw, 22px); }
 
 @media (prefers-reduced-motion: no-preference) {
   .arcade-room, .arcade-clue[open], .arcade-console[open], .lab-feedback { animation: arcade-in .24s ease-out both; }

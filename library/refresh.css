@@ -514,3 +514,4 @@ body.theme-dark #managedTicketPane,body.theme-dark #managedTicketFrame{backgroun
 
 #supportLabPane { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
 #supportLabFrame { display: block; width: 100%; min-height: 0; border: 0; }
+#snackbar { pointer-events: none; }

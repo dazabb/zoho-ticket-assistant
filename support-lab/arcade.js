@@ -3,41 +3,17 @@
 
   const width = 480;
   const height = 232;
-  const ground = 204;
-  const entrance = 24;
-  const dispatch = { x: 449, y: ground };
   const runSpeed = 118;
   const jumpSpeed = 278;
   const gravity = 690;
+  const { layouts, walkableDecks, readyForDispatch } = typeof module === "object" && module.exports
+    ? require("./arcade-levels.js") : window.SupportLabArcadeLevels;
 
-  const layouts = {
-    "Ticket intake": {
-      name: "Records room", accent: "#5ee3ce", wall: "#15354a",
-      decks: [[0, 480, ground], [194, 316, 164], [329, 425, 126]],
-      stations: [{ x: 103, y: ground }, { x: 250, y: 164 }, { x: 381, y: 126 }]
-    },
-    "Incident triage": {
-      name: "Monitoring floor", accent: "#ffc86f", wall: "#263449",
-      decks: [[0, 140, ground], [177, 313, ground], [350, 480, ground], [44, 126, 165], [160, 274, 128], [310, 412, 164]],
-      stations: [{ x: 88, y: 165 }, { x: 235, y: 128 }, { x: 368, y: 164 }]
-    },
-    "Managed Services": {
-      name: "Field workshop", accent: "#e7a8ff", wall: "#31374d",
-      decks: [[0, 166, ground], [206, 480, ground], [182, 282, 165], [305, 374, 138], [381, 450, 109]],
-      stations: [{ x: 96, y: ground }, { x: 243, y: 165 }, { x: 421, y: 109 }]
-    },
-    "Reporting": {
-      name: "Reporting tower", accent: "#9dcaff", wall: "#19354e",
-      decks: [[0, 272, ground], [312, 480, ground], [45, 140, 167], [174, 285, 129], [321, 416, 163]],
-      stations: [{ x: 91, y: 167 }, { x: 240, y: 129 }, { x: 370, y: 163 }]
-    }
-  };
-
-  function createPlayer() {
-    return { x: entrance, y: ground, vy: 0, grounded: true, face: 1, walking: false };
+  function createPlayer(start) {
+    return { ...start, vy: 0, grounded: true, face: 1, walking: false };
   }
 
-  function advance(player, decks, direction, jump, dt) {
+  function advance(player, decks, direction, jump, dt, start) {
     if (direction) player.face = direction;
     player.walking = direction !== 0;
     player.x = Math.min(width - 10, Math.max(10, player.x + direction * runSpeed * dt));
@@ -60,7 +36,7 @@
     player.y = player.grounded ? surface : destination;
     if (player.grounded) player.vy = 0;
     if (player.y <= height + 20) return true;
-    Object.assign(player, createPlayer());
+    Object.assign(player, createPlayer(start));
     return false;
   }
 
@@ -69,7 +45,7 @@
   }
 
   if (typeof module === "object" && module.exports) {
-    module.exports = { layouts, dispatch, createPlayer, advance, withinReach };
+    module.exports = { createPlayer, advance, withinReach };
     return;
   }
 
@@ -104,36 +80,6 @@
     ctx.restore();
   }
 
-  function background(ctx, room, t) {
-    pixel(ctx, "#0b1829", 0, 0, width, height);
-    pixel(ctx, room.wall, 0, 35, width, 155);
-    pixel(ctx, "#13263b", 0, 9, width, 29);
-    pixel(ctx, "#38505e", 0, 36, width, 3);
-    pixel(ctx, "#0e2438", 0, 192, width, 12);
-    pixel(ctx, "#143147", 0, 184, width, 7);
-    for (let x = 0; x < width; x += 96) {
-      pixel(ctx, "#0c2134", x + 12, 49, 74, 105);
-      pixel(ctx, "#2c485c", x + 12, 153, 75, 3);
-      pixel(ctx, "#0b1a2d", x + 17, 55, 64, 92);
-      pixel(ctx, "#15354d", x + 18, 81, 62, 65);
-      for (let i = 0; i < 5; i++) {
-        const roof = 72 + ((x + i * 19) % 43);
-        pixel(ctx, i % 2 ? "#193d53" : "#245064", x + 19 + i * 12, roof, 11, 147 - roof);
-        for (let y = roof + 7; y < 143; y += 9) {
-          pixel(ctx, (y + i) % 4 === 0 ? "#7a7970" : "#3e6878", x + 22 + i * 12, y, 3, 2);
-        }
-      }
-      pixel(ctx, "#345467", x + 48, 54, 3, 96);
-      pixel(ctx, "#263d4d", x + 4, 112, 5, 69);
-      pixel(ctx, "#406372", x + 4, 114, 2, 12);
-      pixel(ctx, "#223b4e", x + 19, 23, 56, 5);
-      pixel(ctx, "#6499a2", x + 23, 23, 48, 2);
-      pixel(ctx, "#2d5265", x + 17, 174, 11, 3);
-      pixel(ctx, Math.floor(t * 2 + x / 96) % 4 === 0 ? room.accent : "#406777", x + 20, 174, 3, 2);
-    }
-    for (let x = 0; x < width; x += 24) pixel(ctx, "#1a2a41", x + 3, 222, 13, 2);
-  }
-
   function signal(ctx, station, index, collected, accent, t) {
     const { x, y } = station;
     const hue = collected ? "#75efd1" : accent;
@@ -151,27 +97,39 @@
     ctx.fillText(collected ? "✓" : String(index + 1), x - 3, y - 35 + bob);
   }
 
-  function paint(ctx, room, stations, clues, player, time, particles = []) {
-    background(ctx, room, time);
-    for (const [left, right, y] of room.decks) {
-      pixel(ctx, "#0c172a", left, y, right - left, y === ground ? 25 : 10);
+  function paint(ctx, room, backdrop, decks, clues, flags, player, time, particles = []) {
+    ctx.drawImage(backdrop, 0, 0);
+    for (const deck of decks) {
+      const [left, right, y] = deck;
+      pixel(ctx, "#0c172a", left, y, right - left, y >= 204 ? 25 : 10);
       pixel(ctx, "#3c697f", left, y, right - left, 2);
-      pixel(ctx, "#254459", left + 1, y + 3, right - left - 2, 4);
+      pixel(ctx, deck === room.bridge?.deck ? "#3baf9c" : "#254459", left + 1, y + 3, right - left - 2, 4);
       for (let x = left + 4; x < right - 6; x += 13) pixel(ctx, "#172e46", x, y + 4, 5, 2);
     }
-    const unlocked = clues.size === stations.length;
-    const x = dispatch.x;
-    pixel(ctx, "#0c192b", x - 14, ground - 42, 28, 42);
-    pixel(ctx, unlocked ? "#419e90" : "#647387", x - 13, ground - 40, 26, 39);
-    pixel(ctx, unlocked ? "#183f48" : "#243046", x - 9, ground - 35, 18, 35);
-    pixel(ctx, unlocked ? "#b4ffe4" : "#f4ab6b", x - 4, ground - 31, 8, 3);
-    pixel(ctx, "#a5c2d0", x + 5, ground - 16, 3, 3);
-    pixel(ctx, unlocked ? "#75efd1" : "#bb8254", x - 9, ground - 47, 18, 2);
+    const unlocked = readyForDispatch(room, clues.size, flags);
+    const { x, y } = room.exit;
+    pixel(ctx, "#0c192b", x - 14, y - 42, 28, 42);
+    pixel(ctx, unlocked ? "#419e90" : "#647387", x - 13, y - 40, 26, 39);
+    pixel(ctx, unlocked ? "#183f48" : "#243046", x - 9, y - 35, 18, 35);
+    pixel(ctx, unlocked ? "#b4ffe4" : "#f4ab6b", x - 4, y - 31, 8, 3);
+    pixel(ctx, "#a5c2d0", x + 5, y - 16, 3, 3);
+    pixel(ctx, unlocked ? "#75efd1" : "#bb8254", x - 9, y - 47, 18, 2);
     ctx.fillStyle = unlocked ? "#b4ffe4" : "#f3c28d";
     ctx.font = "bold 8px monospace";
-    ctx.fillText("DISPATCH", x - 19, ground - 53);
-    stations.forEach((station, index) => signal(ctx, station, index, clues.has(index), room.accent, time));
+    ctx.fillText("DISPATCH", x - 19, Math.max(9, y - 53));
+    room.stations.forEach((station, index) => signal(ctx, station, index, clues.has(station.clue), room.accent, time));
+    for (const action of room.actions || []) {
+      pixel(ctx, "#183345", action.x - 10, action.y - 19, 20, 19);
+      pixel(ctx, flags.has(action.flag) ? "#75efd1" : room.accent, action.x - 8, action.y - 17, 16, 4);
+      ctx.fillStyle = "#e3f6fa";
+      ctx.font = "bold 9px monospace";
+      ctx.fillText(action.to ? (action.y > action.to.y ? "↑" : "↓") : "E", action.x - 3, action.y - 23);
+    }
     technician(ctx, player, time);
+    if (flags.has("pickup") && !flags.has("delivery")) {
+      pixel(ctx, "#432a4e", player.x + player.face * 9 - 5, player.y - 17, 11, 11);
+      pixel(ctx, "#f5b4dd", player.x + player.face * 9 - 3, player.y - 16, 7, 6);
+    }
     for (const particle of particles) pixel(ctx, particle.color, particle.x, particle.y, 2, 2);
   }
 
@@ -201,20 +159,23 @@
     canvas.classList.add("arcade-preview");
     canvas.setAttribute("aria-hidden", "true");
     const ctx = canvas.getContext("2d");
-    const room = layouts.Reporting;
+    const room = layouts["monde-daily"];
     if (ctx) {
-      paint(ctx, room, room.stations, new Set([0]), { ...createPlayer(), x: 241, y: 129 }, 0);
+      const scene = window.SupportLabArcadeArt.backdrop(room, width, height);
+      paint(ctx, room, scene, room.decks, new Set([0]), new Set(), createPlayer({ x: 240, y: 130 }), 0);
     }
     return canvas;
   }
 
   function mount(container, scenario, { onDispatch, sound, active, musicButton }) {
-    const room = layouts[scenario.area];
-    const stations = room.stations.slice(0, scenario.evidence.length);
+    const room = layouts[scenario.id];
     const clues = new Set();
-    const player = createPlayer();
+    const flags = new Set();
+    const player = createPlayer(room.start);
     const canvas = createCanvas();
     const ctx = canvas.getContext("2d");
+    const backdrop = ctx && window.SupportLabArcadeArt.backdrop(room, width, height);
+    let decks = room.decks;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const inputs = new Set();
     const particles = [];
@@ -237,7 +198,7 @@
     const board = element("div", "arcade-board");
     const prompt = element("p", "arcade-prompt");
     board.append(canvas, prompt);
-    const help = element("p", "arcade-instructions", "Move with A / D or ← / →. Jump with Space or ↑. Press E at a terminal.");
+    const help = element("p", "arcade-instructions", "Move ← / →. Jump with Space. Use E to interact.");
     help.id = "arcade-instructions";
     const status = element("p", "arcade-status");
     status.setAttribute("role", "status");
@@ -253,15 +214,18 @@
       event.preventDefault();
       requestJump();
     });
-    keys.append(left, right, jumpButton, control("Inspect", interact, "lab-button lab-primary"));
+    keys.append(left, right, jumpButton, control("Use", interact, "lab-button lab-primary"));
 
     const accessible = element("details", "arcade-access");
     accessible.append(element("summary", "", "Use terminals without movement"));
     const evidenceButtons = element("div", "arcade-access-choices");
     const access = scenario.evidence.map(([label], index) =>
       control(label, event => inspect(index, event.currentTarget)));
+    const taskControls = (room.actions || []).filter(action => action.flag).map(action => [
+      action, control(action.label, () => useAction(action))
+    ]);
     const openDispatch = control("Open dispatch", event => dispatchCase(event.currentTarget), "lab-button lab-primary");
-    evidenceButtons.append(...access, openDispatch);
+    evidenceButtons.append(...access, ...taskControls.map(([, control]) => control), openDispatch);
     accessible.append(evidenceButtons);
 
     const dialog = element("dialog", "arcade-clue");
@@ -291,18 +255,21 @@
     function restoreFocus() {
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     }
-    container.append(header, board, keys, help, status, accessible, dialog, consoleDialog);
+    container.append(header, element("p", "arcade-route-tip", room.tip), board, keys, help, status, accessible, dialog, consoleDialog);
     if (!ctx) {
       accessible.open = true;
       board.hidden = keys.hidden = help.hidden = true;
     }
 
     function refresh() {
-      count.textContent = clues.size + " / " + stations.length + " clues";
+      count.textContent = clues.size + " / " + room.stations.length + " clues";
       access.forEach((button, index) => {
         button.textContent = scenario.evidence[index][0] + (clues.has(index) ? " · read" : "");
       });
-      openDispatch.disabled = clues.size !== stations.length;
+      for (const [action, control] of taskControls) {
+        control.disabled = flags.has(action.flag) || Boolean(action.needs && !flags.has(action.needs));
+      }
+      openDispatch.disabled = !readyForDispatch(room, clues.size, flags);
     }
 
     function emit(x, y, color) {
@@ -317,10 +284,11 @@
       if (dialog.open || consoleDialog.open) return;
       if (!clues.has(index)) {
         clues.add(index);
-        const { x, y } = stations[index];
+        const { x, y } = room.stations.find(station => station.clue === index);
         emit(x, y - 25, room.accent);
-        sound.effect(clues.size === stations.length ? "clear" : "clue");
-        status.textContent = clues.size === stations.length ? "All clues collected. Dispatch unlocked." : "Clue added to the case file.";
+        const ready = readyForDispatch(room, clues.size, flags);
+        sound.effect(ready ? "clear" : "clue");
+        status.textContent = ready ? "Dispatch unlocked." : "Clue added.";
       }
       const [label, content] = scenario.evidence[index];
       returnFocus = opener;
@@ -333,8 +301,9 @@
     }
 
     function dispatchCase(opener) {
-      if (clues.size !== stations.length) {
-        status.textContent = "Read the remaining clues to unlock dispatch.";
+      if (!readyForDispatch(room, clues.size, flags)) {
+        status.textContent = clues.size !== room.stations.length
+          ? "Find the remaining clues first." : room.finishHint;
         return;
       }
       if (dialog.open || consoleDialog.open) return;
@@ -349,16 +318,49 @@
       }
     }
 
+    function useAction(action) {
+      if (action.needs && !flags.has(action.needs)) {
+        status.textContent = "Pick up the demo POS first.";
+        return;
+      }
+      if (action.flag) flags.add(action.flag);
+      if (action.to) Object.assign(player, createPlayer(action.to));
+      resetInput();
+      decks = walkableDecks(room, flags);
+      status.textContent = action.message;
+      sound.effect("clue");
+      emit(player.x, player.y - 20, room.accent);
+      refresh();
+    }
+
+    const dispatchTarget = { ...room.exit, label: "Open dispatch", run: () => dispatchCase(canvas) };
+    const targets = [
+      ...room.stations.map(station => ({
+        ...station, label: "Read " + scenario.evidence[station.clue][0],
+        run: () => inspect(station.clue, canvas)
+      })),
+      ...(room.actions || []).map(action => ({ ...action, run: () => useAction(action) })),
+      dispatchTarget
+    ];
+
+    function nearestTarget() {
+      let nearest;
+      let distance = 27;
+      for (const target of targets) {
+        const dx = Math.abs(player.x - target.x);
+        if (dx < distance && withinReach(player, target, 27) && !flags.has(target.flag)) {
+          distance = dx;
+          nearest = target;
+        }
+      }
+      return nearest;
+    }
+
     function interact() {
       if (!active || dialog.open || consoleDialog.open) return;
-      const index = stations.findIndex(station => withinReach(player, station));
-      if (index !== -1) {
-        inspect(index, canvas);
-      } else if (withinReach(player, dispatch, 27)) {
-        dispatchCase(canvas);
-      } else {
-        status.textContent = "Move closer to a terminal to inspect it.";
-      }
+      const target = nearestTarget();
+      if (target) target.run();
+      else status.textContent = "Move closer to a terminal or marker.";
     }
 
     function resetInput() {
@@ -375,17 +377,24 @@
     }
 
     function bindDirection(button, direction) {
+      let pressedAt;
+      function step() {
+        tapDirection = direction;
+        tapUntil = performance.now() + 175;
+      }
       button.addEventListener("pointerdown", event => {
         event.preventDefault();
+        pressedAt = performance.now();
         inputs.add(direction);
         button.setPointerCapture(event.pointerId);
       });
+      button.addEventListener("pointerup", () => {
+        inputs.delete(direction);
+        if (performance.now() - pressedAt < 150) step();
+      });
       button.addEventListener("lostpointercapture", () => inputs.delete(direction));
       button.addEventListener("click", event => {
-        if (event.detail === 0) {
-          tapDirection = direction;
-          tapUntil = performance.now() + 175;
-        }
+        if (event.detail === 0) step();
       });
     }
 
@@ -415,17 +424,17 @@
       if (!dialog.open && !consoleDialog.open) {
         const held = [...inputs].map(key => movementKeys.get(key) || key);
         const direction = (Number(held.includes(1)) - Number(held.includes(-1))) || (now < tapUntil ? tapDirection : 0);
-        if (!advance(player, room.decks, direction, jump, dt)) {
+        if (!advance(player, decks, direction, jump, dt, room.start)) {
           status.textContent = "Back at the entrance. Your collected clues are safe.";
           emit(player.x, player.y - 10, room.accent);
         }
         jump = false;
       }
 
-      const index = stations.findIndex(station => withinReach(player, station));
-      const message = index >= 0 ? "Inspect · " + scenario.evidence[index][0]
-        : withinReach(player, dispatch, 27) ? (clues.size === stations.length ? "Inspect · Open dispatch" : "Dispatch locked · Collect the clues")
-        : "Collect the clues, then reach dispatch";
+      const target = nearestTarget();
+      const ready = readyForDispatch(room, clues.size, flags);
+      const message = target === dispatchTarget && !ready ? "Dispatch locked"
+        : target?.label || (ready ? "Head to dispatch." : "Find the clues along this route.");
       if (prompt.textContent !== message) prompt.textContent = message;
       for (let i = particles.length - 1; i >= 0; i--) {
         const particle = particles[i];
@@ -435,7 +444,7 @@
         particle.vy += 45 * dt;
         if (particle.life <= 0) particles.splice(i, 1);
       }
-      paint(ctx, room, stations, clues, player, reducedMotion ? 0 : now / 1000, particles);
+      paint(ctx, room, backdrop, decks, clues, flags, player, reducedMotion ? 0 : now / 1000, particles);
       frame = requestAnimationFrame(tick);
     }
 
@@ -456,7 +465,7 @@
         consoleBody.scrollTop = 0;
         if (label === "Case complete") {
           status.textContent = "Case complete. Reopen dispatch to review your results.";
-          emit(dispatch.x, dispatch.y - 27, "#a8fbe0");
+          emit(room.exit.x, room.exit.y - 27, "#a8fbe0");
         }
         focus?.focus({ preventScroll: true });
       },

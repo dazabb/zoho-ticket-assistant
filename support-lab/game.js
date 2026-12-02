@@ -141,7 +141,7 @@
     const intro = node("div", "lab-intro");
     const next = scenarios.find(scenario => progress[scenario.id] === undefined) || scenarios[0];
     intro.append(node("p", "lab-label", "L1 / L1.5 technical support"), title,
-      node("p", "lab-intro-copy", "Each case is a different IT simulation. Play directly or find the case clues on the 2D floor."));
+      node("p", "lab-intro-copy", "Play a quick IT mini-game, or explore its own 2D level first."));
     const heroActions = node("div", "lab-hero-actions");
     heroActions.append(button("▶  Play " + (Object.keys(progress).length ? "next case" : "first case"), () => begin(next), "lab-button lab-play"),
       musicButton());
@@ -172,7 +172,7 @@
       meta.append(node("span", "lab-area", scenario.area), node("span", "lab-level", scenario.level));
       const best = progress[scenario.id];
       const foot = node("div", "lab-card-footer");
-      const play = button(best === undefined ? "Start case" : "Replay case", () => begin(scenario), "lab-button lab-outlined");
+      const play = button(best === undefined ? "Start case" : "Replay case", () => begin(scenario), "lab-button lab-primary");
       play.setAttribute("aria-label", play.textContent + " · " + scenario.title);
       const explore = button("2D route", () => begin(scenario, true), "lab-button lab-outlined");
       explore.setAttribute("aria-label", "2D route · " + scenario.title);
@@ -192,7 +192,7 @@
     run = { scenario, answers: [], useArcade };
     sound.setActive(visible);
     const title = heading("h1", scenario.title);
-    const header = caseHeader(useArcade ? "Collect the evidence" : puzzles[scenario.id].label, title);
+    const header = caseHeader(useArcade ? "2D route" : "", title);
     const room = node("section", useArcade ? "arcade-room" : "mission-console");
     setView([header, room], title);
     if (useArcade) {
@@ -203,7 +203,7 @@
     const top = node("header", "arcade-console-header");
     const stage = node("p", "arcade-console-stage");
     stage.setAttribute("role", "status");
-    top.append(node("h2", "", "Case console"), stage);
+    top.append(stage);
     const body = node("div", "arcade-console-body");
     room.append(top, body);
     simulator = { stage, body };
@@ -227,7 +227,8 @@
   function caseHeader(stage, title) {
     const header = node("header", "lab-case-header");
     const bar = node("div", "lab-case-bar");
-    bar.append(button("← All cases", () => showLibrary(), "lab-button lab-outlined"), node("p", "lab-label", stage));
+    bar.append(button("← All cases", () => showLibrary(), "lab-button lab-outlined"));
+    if (stage) bar.append(node("p", "lab-label", stage));
     bar.append(musicButton());
     header.append(bar, node("p", "lab-label", run.scenario.area + " · " + run.scenario.level),
       title, node("p", "lab-brief", run.scenario.brief));
@@ -242,14 +243,14 @@
       return;
     }
     simulator.stage.textContent = stage;
-    simulator.body.replaceChildren(files, panel);
+    simulator.body.replaceChildren(panel, files);
     focus.focus({ preventScroll: false });
   }
 
   function showPuzzle() {
     const puzzle = puzzles[run.scenario.id];
     const { panel, title } = window.SupportLabPuzzle.render(puzzle, sound, () => showDecision(0));
-    showConsoleStage("Case simulation", panel, title);
+    showConsoleStage("Mini-game", panel, title);
   }
 
   function showDecision(index) {
