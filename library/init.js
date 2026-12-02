@@ -1727,6 +1727,7 @@ Severity answer structure:
     updateDocumentTitle();
     if (window.MAUUserGemini) window.MAUUserGemini.setProfile(profile.id);
     hideProfileChooser();
+    window.dispatchEvent(new Event("opdesk:profile-ready"));
 
     if (!(options && options.silent)) {
       showSnackbar(`Profile loaded: ${getProfileDisplayName(profile)}.`);

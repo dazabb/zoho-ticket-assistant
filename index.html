@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="library/account-reference.css">
   <link rel="stylesheet" href="library/output-improvements.css">
   <link rel="stylesheet" href="library/workspace-ui.css?v=workspace-2">
+  <link rel="stylesheet" href="library/help-center.css?v=help-1">
 </head>
 <body>
   <div class="modal-overlay profile-overlay" id="profileOverlay">
@@ -115,7 +116,7 @@
         <div class="profile-status" id="profileStatus" hidden><span class="profile-status-label">Profile</span><span class="profile-status-name" id="activeProfileName">Guest</span><button class="toolbar-btn profile-logout-btn" id="logoutProfileBtn" title="Switch profile">Switch</button></div>
         <details class="toolbar-more"><summary>Workspace tools <span aria-hidden="true">⌄</span></summary>
           <div class="toolbar-menu">
-            <div class="toolbar-menu-grid"><button class="toolbar-btn" onclick="toggleTheme()">Theme</button><button class="toolbar-btn" onclick="openDocumentationModal()">Docs</button><button class="toolbar-btn api-btn" onclick="openApiModal()">API key & usage</button><button class="toolbar-btn assistant-btn" onclick="toggleDisplayChatBotContainer()">Open chat</button><button type="button" class="toolbar-btn" id="openAccountReferenceBtn">Account reference</button><button type="button" class="toolbar-btn" id="openZohoExtensionSettingsBtn">Zoho extension</button></div>
+            <div class="toolbar-menu-grid"><button class="toolbar-btn" onclick="toggleTheme()">Theme</button><button class="toolbar-btn" onclick="openDocumentationModal()">Docs</button><button type="button" class="toolbar-btn" id="openDeskPatchNotes" aria-haspopup="dialog">Patch Notes</button><button class="toolbar-btn api-btn" onclick="openApiModal()">API key & usage</button><button class="toolbar-btn assistant-btn" onclick="toggleDisplayChatBotContainer()">Open chat</button><button type="button" class="toolbar-btn" id="openAccountReferenceBtn">Account reference</button><button type="button" class="toolbar-btn" id="openZohoExtensionSettingsBtn">Zoho extension</button></div>
           </div>
         </details>
       </div>
@@ -160,7 +161,7 @@
               <span class="gemini-model-name">Gemini</span>
               
             </div>
-            <div class="model-tool-actions"><span id="usageCounterInline" class="usage-counter-inline" title="Requests today">0 today</span><button type="button" id="chatNewChatBtn" class="model-api-link">＋ New chat</button><button type="button" id="chatCreateTicketBtn" class="model-api-link" title="Use the latest Zoho fields">Fill Zoho Form</button><button type="button" class="model-api-link" id="chatApiKeyBtn">API key</button><button id="clear-chat-btn" title="Clear this chat">Clear</button></div>
+            <div class="model-tool-actions"><span id="usageCounterInline" class="usage-counter-inline" title="Requests today">0 today</span><button type="button" id="chatNewChatBtn" class="model-api-link">＋ New chat</button><button type="button" id="chatCreateTicketBtn" class="model-api-link" title="Use the latest Zoho fields">Fill Zoho Form</button><button type="button" class="model-api-link" id="chatApiKeyBtn">API key</button><button type="button" class="model-api-link" data-desk-help="tickets" aria-haspopup="dialog">How to Use</button><button id="clear-chat-btn" title="Clear this chat">Clear</button></div>
           </div>
           <div class="output-selector" role="group" aria-label="Separate ticket conversations">
             
@@ -284,12 +285,13 @@
   <script src="library/ticket-consistency.js"></script>
   <script src="library/ticket-companions.js"></script>
   <script src="library/workspace-draft.js?v=workspace-1"></script>
-  <script src="library/init.js?v=workspace-2"></script>
+  <script src="library/init.js?v=workspace-2-help-1"></script>
   <script src="library/mau-extension-version.js"></script>
   <script src="library/zoho-extension-setup.js?v=1.6.11-setup.1"></script>
   <script src="library/zoho-ui-autofill.js?v=workspace-2"></script>
   <script src="library/navigation.js?v=workspace-1"></script>
   <script src="library/account-reference.js"></script>
+  <script src="library/help-center.js?v=help-1"></script>
   <script>
     (function () {
       const aceScripts = [

@@ -74,7 +74,7 @@
       window.addEventListener('message', receive);
       const timer = setTimeout(() => {
         cleanup();
-        reject(Error('Install or reload MAU extension v1.6.9, then refresh.'));
+        reject(Error('Install or reload the OP DESK extension, then refresh.'));
       }, 5000);
       window.postMessage({ type: 'mau:rpo-request', action: 'status', id }, location.origin === 'null' ? '*' : location.origin);
     });

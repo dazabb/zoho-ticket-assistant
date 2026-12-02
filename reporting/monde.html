@@ -101,10 +101,11 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
     document.body.classList.toggle('theme-dark',!!event.data.dark);
   });
 </script>
+<link rel="stylesheet" href="../library/help-center.css?v=help-1">
 </head>
 <body>
 <div class="page">
-  <header class="hero"><div><h1>Monde Nissin Report</h1></div><a class="btn" href="monde-monthly.html">Monthly report</a></header>
+  <header class="hero"><div><h1>Monde Nissin Report</h1></div><div class="desk-report-actions"><a class="btn" href="monde-monthly.html">Monthly report</a><button type="button" class="btn" data-desk-help="daily" aria-haspopup="dialog">How to Use</button></div></header>
   <div class="top-grid">
     <section class="card"><div class="heading"><h2>1. Upload CSV files</h2></div><div class="file-grid">
        <label class="drop" id="vpgDrop"><span class="symbol" id="vpgSymbol">↑</span><strong>VPG Export.csv</strong><small id="vpgFileLabel">Choose VPG file</small><input type="file" id="vpgInput" accept=".csv,text/csv" aria-label="Upload VPG Export.csv"></label>
@@ -123,7 +124,7 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
 
   </div></details>
   <section class="card capture-panel" id="capturePanel" hidden>
-    <div class="heading"><h2>2. Screenshots (optional)</h2><a class="mini" href="../MAU-Zoho-Extension-v1.6.9.zip" download>Get extension v1.6.9</a></div>
+    <div class="heading"><h2>2. Screenshots (optional)</h2><a class="mini" href="../MAU-Zoho-Extension-v1.6.12.zip" download>Get OP DESK extension</a></div>
     <div class="capture-actions"><button class="btn primary" id="importAutoVpg" type="button">Import captured VPGs</button><button type="button" class="btn" id="clearCrops">Clear screenshots</button></div>
     <p class="mini" id="autoVpgStatus" role="status" aria-live="polite">Click MAU in Zerto, then import here.</p>
     <label for="capturePaste" class="field-label">Or paste screenshots</label>
@@ -143,4 +144,5 @@ body.theme-dark .results{background:#22252a;border-color:#3c4149}body.theme-dark
 <script src="monde-screenshot.js?v=3.2.5-site-paste-2"></script>
 <script src="monde-auto-capture.js?v=3.2.5-auto-vpg-1"></script>
 <script src="monde.js?v=3.2.5-simple-capture-1"></script>
+<script src="../library/help-center.js?v=help-1"></script>
 </body></html>

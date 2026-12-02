@@ -1,0 +1,70 @@
+:root {
+  --desk-help-bg: #fff;
+  --desk-help-soft: #eef6f6;
+  --desk-help-ink: #172d40;
+  --desk-help-muted: #506476;
+  --desk-help-line: #d8e2e9;
+  --desk-help-accent: #116d68;
+}
+
+body.theme-dark, body.dark {
+  --desk-help-bg: #1e2b35;
+  --desk-help-soft: #263942;
+  --desk-help-ink: #f0f7fb;
+  --desk-help-muted: #bfd0da;
+  --desk-help-line: #42545f;
+  --desk-help-accent: #7dd5cb;
+}
+
+.desk-help-dialog {
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  padding: 0;
+  color: var(--desk-help-ink);
+  background: var(--desk-help-bg);
+  border: 1px solid var(--desk-help-line);
+  border-radius: 12px;
+  font: 15px/1.55 system-ui, "Segoe UI", sans-serif;
+}
+
+.desk-help-dialog[open] { display: flex; flex-direction: column; }
+.desk-help-dialog::backdrop { background: #11212e99; }
+.desk-help-header {
+  padding: 13px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--desk-help-line);
+}
+.desk-help-header h2 { font-size: 19px; line-height: 1.25; margin: 0; }
+.desk-help-dialog .desk-help-close {
+  flex: none;
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--desk-help-line);
+  background: var(--desk-help-soft);
+  color: var(--desk-help-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.desk-help-dialog .desk-help-close:focus-visible { outline: 2px solid var(--desk-help-accent); outline-offset: 2px; }
+.desk-help-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 20px; }
+.desk-help-body p { margin: 0 0 10px; }
+.desk-help-body .desk-help-tip { font-size: 14px; padding: 9px 11px; border-radius: 6px; background: var(--desk-help-soft); }
+.desk-help-body .desk-help-lead { font-weight: 650; }
+.desk-help-steps, .desk-help-changes { padding-inline-start: 24px; margin: 0; }
+.desk-help-steps > li { padding-inline-start: 4px; margin: 13px 0 19px; }
+.desk-help-steps > li::marker { color: var(--desk-help-accent); font-weight: 750; }
+.desk-help-steps h3 { margin: 0 0 4px; font-size: 16px; }
+.desk-help-steps figure { margin: 0; }
+.desk-help-steps img { display: block; box-sizing: border-box; max-width: 100%; height: auto; border: 1px solid var(--desk-help-line); border-radius: 7px; }
+.desk-help-steps figcaption { font-size: 12px; color: var(--desk-help-muted); padding-top: 3px; }
+.desk-help-changes li { margin-bottom: 7px; }
+.desk-report-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 500px) {
+  .desk-help-header, .desk-help-body { padding-inline: 12px; }
+  .desk-help-steps { padding-inline-start: 19px; }
+}
