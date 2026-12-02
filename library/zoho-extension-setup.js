@@ -16,13 +16,17 @@
     connection = result;
     const ready = result.state === "ready";
     const outdated = result.state === "outdated";
-    status.textContent = result.message;
-    status.classList.toggle("is-ok", ready);
-    status.classList.toggle("is-bad", !ready && result.state !== "checking");
-    installButton.classList.toggle("connected", ready);
-    installButton.textContent = ready ? "Extension ready" : outdated ? "Update extension" : "Install extension";
-    overlay.classList.toggle("is-connected", ready);
-    title.textContent = outdated ? "Extension update required" : "Set up Zoho autofill";
+    if (status) {
+      status.textContent = result.message;
+      status.classList.toggle("is-ok", ready);
+      status.classList.toggle("is-bad", !ready && result.state !== "checking");
+    }
+    if (installButton) {
+      installButton.classList.toggle("connected", ready);
+      installButton.textContent = ready ? "Extension ready" : outdated ? "Update extension" : "Install extension";
+    }
+    overlay?.classList.toggle("is-connected", ready);
+    if (title) title.textContent = outdated ? "Extension update required" : "Set up Zoho autofill";
   }
 
   function probe() {
@@ -46,7 +50,7 @@
         if (!extension.supports(version)) {
           return finish({ state: "outdated", version, message: extension.updateMessage(version) });
         }
-        finish({ state: "ready", version, message: "Zoho is ready. You can use Fill Zoho Form." });
+        finish({ state: "ready", version, message: "Zoho autofill is ready." });
       }
 
       const timer = window.setTimeout(() => finish(unavailable()), 2500);
@@ -62,7 +66,12 @@
 
   function checkConnection() {
     if (!pendingCheck) {
-      pendingCheck = probe().catch(unavailable).then(result => {
+      const attempt = extension ? probe().catch(unavailable) : Promise.resolve({
+        state: "unavailable",
+        version: "",
+        message: "The extension version file is missing from MAU. Publish library/mau-extension-version.js and refresh."
+      });
+      pendingCheck = attempt.then(result => {
         showStatus(result);
         return result.state === "ready";
       }).finally(() => { pendingCheck = null; });
@@ -71,9 +80,9 @@
   }
 
   function showGuide() {
-    if (overlay.hidden) {
+    if (overlay?.hidden) {
       overlay.hidden = false;
-      $("checkZohoExtensionBtn").focus();
+      $("checkZohoExtensionBtn")?.focus();
     }
   }
 
@@ -88,17 +97,18 @@
     throw new Error(connection.message);
   }
 
-  function close() { overlay.hidden = true; }
+  function close() { if (overlay) overlay.hidden = true; }
 
-  $("zohoBrowserExtensionAddress").textContent = extensionsPage;
+  const address = $("zohoBrowserExtensionAddress");
+  if (address) address.textContent = extensionsPage;
   $("openZohoExtensionSettingsBtn")?.addEventListener("click", open);
-  installButton.addEventListener("click", open);
-  $("checkZohoExtensionBtn").addEventListener("click", () => { window.location.reload(); });
-  $("closeZohoExtensionGuide").addEventListener("click", close);
-  $("closeZohoExtensionBottomBtn").addEventListener("click", close);
-  overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
-  document.addEventListener("keydown", event => { if (!overlay.hidden && event.key === "Escape") close(); });
-  $("copyChromeExtensionsUrl").addEventListener("click", async () => {
+  installButton?.addEventListener("click", open);
+  $("checkZohoExtensionBtn")?.addEventListener("click", () => { window.location.reload(); });
+  $("closeZohoExtensionGuide")?.addEventListener("click", close);
+  $("closeZohoExtensionBottomBtn")?.addEventListener("click", close);
+  overlay?.addEventListener("click", event => { if (event.target === overlay) close(); });
+  document.addEventListener("keydown", event => { if (overlay && !overlay.hidden && event.key === "Escape") close(); });
+  $("copyChromeExtensionsUrl")?.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(extensionsPage);
       $("copyChromeExtensionsUrl").textContent = "Copied";
