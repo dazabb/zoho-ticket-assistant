@@ -1,0 +1,10 @@
+MAU GitHub Pages patch v1.6.10
+
+Managed Services patch for the v1.6.9 website. Fills Subject, Issue Description and Customer Company Name.
+
+1. Extract this ZIP and copy its contents into your GitHub repository root, the folder containing index.html.
+2. Commit the changed files and publish through your existing GitHub Pages workflow.
+3. Extract MAU-Zoho-Extension-v1.6.10.zip, update the unpacked browser extension, and reload it.
+4. Refresh MAU and Zoho after the site deploys. Review autofilled fields in Zoho.
+
+The website patch contains source files and an extension installer. The ticket CSV exports are kept outside the patch.

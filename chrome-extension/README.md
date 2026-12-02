@@ -4,7 +4,7 @@
 
 If an older **Ticket Assistant Zoho Autofill** extension is installed, remove or disable it first to avoid duplicate autofill actions.
 
-1. Extract `MAU-Zoho-Extension-v1.6.1.zip` to a folder (MAU-Zoho-Extension).
+1. Extract `MAU-Zoho-Extension-v1.6.11.zip` to a folder (MAU-Zoho-Extension).
 2. Open **chrome://extensions/** in the Chrome address bar.
 3. Turn on **Developer mode** (upper-right corner).
 4. Click **Load unpacked** and select the extracted **MAU-Zoho-Extension** folder.
@@ -44,6 +44,7 @@ If an older **Ticket Assistant Zoho Autofill** extension is installed, remove or
 - Subjects include the selected device serial number; source fields take priority over later technician updates about other devices.
 - **Create Ticket** selects the Managed Shared Service layout on the New Ticket form before filling its customer, category, location, support agent, assigned engineer and serial fields. If a dropdown cannot be identified or selected reliably, check it manually.
 - Existing Managed Services Edit Ticket tabs are selected automatically when unambiguous; ticket ID and selected tab are checked before filling. Account Name, Contact Name and Email are never modified. The extension never clicks Save or Submit.
+- v1.6.11 fills Customer Company Name, Subject and Issue Description on identifiable editable controls, including when Zoho uses a different label or field wrapper.
 
 ## v1.6.3 — Zerto VPG Auto Scroll & Capture
 Open the HTTPS Zerto Analytics VPG page, filter `monde`, sort Recovery Site,
@@ -68,3 +69,18 @@ Allow. Keep the reporting tab open until the queue finishes.
 The panel shows completed downloads, unavailable reports, and the folder
 under Downloads/MAU/Monde-YYYY-MM-RPO. Use Stop to pause and Retry Failed
 or Resume to continue. MAU checks existing downloads before retrying.
+
+## v1.6.11 SANDZ ticket autofill
+
+Use **Fill Zoho Form** in Ticket Workspace. New forms default to **Level 1.5**.
+Channel and Ticket Source come from the current ticket, email headers, or
+the visible intake interface in a screenshot. The workspace offers exact
+account names when a customer has several plausible matches.
+
+MAU checks live lookup options before selecting an account or contact. The
+review panel shows missing matches and values that need checking. For
+Edit Ticket, confirm the target and choose any changes to populated intake
+fields before filling. Review the populated Zoho form.
+
+To refresh the bundled account reference from the two SANDZ reports, run
+`node scripts/build-sandz-account-reference.js` from the project root.

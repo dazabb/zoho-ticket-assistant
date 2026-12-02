@@ -11,20 +11,31 @@
   const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const unique = xs => [...new Set(xs.map(squeeze).filter(Boolean))];
   const FIELD_NAMES = [
-    'Ticket Owner', 'Status', 'Due Date', 'Customer Company Name', 'Account Name', 'Customer Location Address',
+    'Ticket Owner', 'Status', 'Due Date', 'Customer Company Name', 'Custom Company Name', 'Account Name', 'Customer Location Address',
     'Support Agent', 'Assigned Engineer', 'Issue Description', 'Issue Sub-Category', 'Issue Category',
     'Ticket Category', 'Serial Number', 'Severity Level', 'Support Level', 'Priority', 'Channel', 'Layout',
     'Contact Info', 'Mobile Number', 'Phone', 'Ticket Source', 'Solutions', 'Resolution', 'Ticket Closed By',
-    'Technical Resolution', 'Supported Portfolio', 'Technology/Platform'
+    'Technical Resolution', 'Supported Portfolio', 'Technology/Platform', 'Subject', 'Ticket Subject', 'Description',
+    'Contact Name', 'Email', 'Store Name', 'Branch Name', 'Site Name', 'Outlet Name', 'Address', 'Ticket Id', 'Ticket Number'
   ];
-  function fromZohoField(raw, label) {
-    const escaped=escapeRe(label);
-    const re=new RegExp('(?:^|\\n)\\s*'+escaped+'\\s*\\*?\\s*(?:\\n|:\\s*)([^\\n]+)','i');
-    const match=clean(raw).match(re);
-    if(!match) return '';
-    const value=squeeze(match[1]);
-    if (empty(value) || FIELD_NAMES.some(x=>x.toLowerCase()===value.toLowerCase())) return '';
-    return value;
+  const fieldBoundary = new RegExp('^(?:'+FIELD_NAMES.map(escapeRe).join('|')+')[ \\t]*(?:\\*|[:：]|$)', 'i');
+  const sectionBoundary = /^(?:Reply All|Ticket Properties|Ticket Information|Customer Information|Save\s*Cancel|Conversations?|Threads?|Comments?|Timeline|Current State|Work Required|Scope of Work)(?:\s*[:：].*)?$/i;
+  const requestStart = /^(?:(?:Please|Kindly)\s+(?:do|perform|complete|carry out)\s+the following\s+(?:for|at)\b|Hi\b|Hello\b|Dear\b|Good day\b|As advised\b)/i;
+  function fromZohoField(raw, label, multiline=false) {
+    const pattern=new RegExp('^'+escapeRe(label)+'[ \\t]*\\*?[ \\t]*(?:[:：][ \\t]*(.*))?$', 'i');
+    const lines=clean(raw).split('\n');
+    const i=lines.findIndex(line=>pattern.test(clean(line)));
+    if(i<0) return '';
+    const inline=clean(lines[i]).match(pattern)[1];
+    const start=inline?i:i+1;
+    const first=inline||clean(lines[start]);
+    const boundary=line=>!line || fieldBoundary.test(line) || sectionBoundary.test(line) || requestStart.test(line) ||
+        /^(?:#\s*\d+\b|(?:From|Sent|To):|On .+wrote:|----|Thanks\b|Thank you\b|Best regards\b)/i.test(line);
+    if(empty(first)||boundary(first)) return '';
+    if(!multiline) return first;
+    const value=[first];
+    for(let j=start+1;j<lines.length&&!boundary(clean(lines[j]));j++) value.push(lines[j]);
+    return value.join('\n').trimEnd();
   }
   function fromLabeledText(raw, labels) {
     for (const name of labels) {
@@ -35,50 +46,49 @@
     return '';
   }
   function serialClean(v) {
-    let s=squeeze(v).replace(/^(?:SN|Serial\s*(?:No\.?|Number|#))\s*[:#-]?\s*/i,'').replace(/^#\s*/, '');
+    let s=squeeze(v).replace(/^(?:S\/?N|Serial\s*(?:No\.?|Number|#))(?:\s*[:#-]+\s*|\s+)|^#\s*/i,'');
     s=s.replace(/[),.;]+$/,'').replace(/\s.*$/,'');
     return /^[a-z0-9][a-z0-9-]{4,35}$/i.test(s) && /\d/.test(s) ? s.toUpperCase() : '';
   }
   function selectedSubject(raw) {
-    const t=clean(raw);
-    let m=t.match(/(?:Save\s*Cancel|SaveCancel)\s*\n\s*([^\n]{12,200})\s*\n\s*Reply All/i);
-    if(m) return squeeze(m[1]);
-    // A ticket dump often puts the selected subject directly above the Reply All action.
-    const pos=t.search(/\n\s*Reply All\s*\n/i);
-    if(pos>=0){
-      const lines=t.slice(Math.max(0,pos-700),pos).split('\n').map(clean).filter(Boolean);
-      const found=lines.reverse().find(line=>/\b(?:GABC|Hemmersbach|FMC|POS|Hardware|Request|Incident)\b/i.test(line) && line.length>14 && !/^(?:Status|Ticket|Issue Category|Hardware)$/i.test(line));
-      if(found) return found;
+    const lines=clean(raw).split('\n').map(clean);
+    const action=lines.findIndex(line=>/^Reply All$/i.test(line));
+    if(action>0){
+      const title=lines.slice(0,action).filter(Boolean).pop();
+      if(title&&!sectionBoundary.test(title)&&!fieldBoundary.test(title)&&!/^#\s*\d+$/.test(title)) return squeeze(title);
     }
-    const first=t.match(/^(?:Subject|Ticket Subject)\s*:\s*(.+)$/mi);
-    return first?squeeze(first[1]):'';
+    const header=(action<0?lines:lines.slice(0,action)).join('\n');
+    const labeled=fromZohoField(header,'Subject')||fromZohoField(header,'Ticket Subject');
+    if(labeled) return labeled;
+    const first=lines[0];
+    return /^(?:GABC\b|GABC_|F[MK]C\b|Hemmersbach\b|Certara\b|GADC\b|SCCP\b|WRKPOD\b|Request for\b)/i.test(first) ||
+      /^[^|:]{2,90}\|\s*\S/.test(first) ? squeeze(first) : '';
   }
-  function sourceRequest(raw) {
+  function sourceRequest(raw, serial='') {
     const t=clean(raw);
     // Prefer the original customer's explicitly named site and serial; later engineer reports
     // may concern another device, customer or location and must never overwrite them.
-    const chunks=[];
-    const re=/(?:Please do the following for|Kindly perform the following(?: for)?|Scope of Work\s*:?|Work Required\s*:?)([^\n]*)(?:\n([\s\S]{0,3000}?))(?=\n(?:CURRENT STATE|On \d{4}-\d\d-\d\d|---- on|SS\s*\n|Thank you and|Ticket Properties|Ticket Information|CONFORME|$))/gi;
-    for(const m of t.matchAll(re)) chunks.push((m[0]||'').trim());
-    const originalIndex=t.lastIndexOf('Please do the following for');
-    if(originalIndex>=0){
-      const suffix=t.slice(originalIndex,originalIndex+3000);
-      const stop=suffix.search(/\n(?:CURRENT STATE|On \d{4}-\d\d-\d\d|---- on|Thank you and|Ticket Properties|SS\s*\n)/i);
-      return stop>=0?suffix.slice(0,stop):suffix;
+    const stopAt=/\n[ \t]*(?:CURRENT STATE\b|On [^\n]+ wrote:|On \d{4}-\d\d-\d\d|---- on|Thank you and|Ticket Properties|Ticket Information|SS[ \t]*\n)/i;
+    const requests=[...t.matchAll(/^(?:[> \t]*)(?:(?:Please|Kindly)[ \t]+(?:do|perform|complete|carry out)[ \t]+the following[ \t]+(?:for|at)\b)/gim)];
+    if(requests.length){
+      const chunks=requests.map((match,i)=>t.slice(match.index,Math.min(match.index+3000,requests[i+1]?.index??t.length)).split(stopAt,1)[0]);
+      return chunks.find(chunk=>subjectHasSerial(chunk,serial))||chunks[chunks.length-1];
     }
     // Otherwise use the first original request paragraph with a site/serial pair.
     const stores=[...t.matchAll(/(?:^|\n)\s*(?:Store Name|Branch Name|Site Name|Installation Site|Outlet)\s*:\s*[^\n]+/gim)];
-    if(stores.length){
-      const index=stores[stores.length-1].index;
+    if(stores.length>1){
+      const matching=stores.find(({index})=>subjectHasSerial(t.slice(index,index+500).split(stopAt,1)[0],serial));
+      const index=(matching||stores[stores.length-1]).index;
       return t.slice(Math.max(0,index-900),Math.min(t.length,index+950));
     }
-    return t.slice(0,7000);
+    return t.slice(0,7000).split(stopAt,1)[0];
   }
-  function customerSite(original, raw) {
-    return fromLabeledText(original,['Store Name','Branch Name','Outlet Name','Site Name','Store / Site','Installation Site','Site','Branch','Outlet']) ||
-      fromLabeledText(raw,['Store Name','Branch Name','Outlet Name','Site Name','Store / Site','Installation Site']) ||
-      squeeze(original.match(/Please do the following for\s+([^\n]+)/i)?.[1]||'') ||
-      fromLabeledText(raw,['Store','Location']);
+  function customerSite(original) {
+    const labels=['Store Name','Branch Name','Outlet Name','Site Name','Store / Site','Installation Site','Site','Branch','Outlet','Store'];
+    return labels.map(label=>fromZohoField(original,label)).find(Boolean) ||
+      fromLabeledText(original,labels) ||
+      clean(original.match(/(?:Please|Kindly)\s+(?:do|perform|complete|carry out)\s+the following\s+(?:for|at)[ \t]+([^\n]+)/i)?.[1]).replace(/[:：]$/, '') ||
+      fromLabeledText(original,['Location']);
   }
   function extractActivities(original, raw) {
     const scope=original || raw;
@@ -87,7 +97,6 @@
     const selected=scope.slice(start);
     const lines=selected.split('\n').map(line=>clean(line).replace(/^\s*(?:\d+[.)]|[-•*])\s*/,''));
     let inTasks=false;
-    let stopped=false;
     const result=[];
     const stopAt=/^(?:Store Name|Branch Name|Outlet Name|Site Name|Address|Serial(?: Number| No\.?| #)?|Ticket\s*:|Please contact|Contact|CURRENT STATE|Best Regards|Regards|Thank you|Kindly provide the list|Please inform the assigned|Tools for|Tools to bring|Action Taken|Status\s*:|FE\s*:|OIC\s*:|From\s*:|On \d{4}-|\s*----\s*on)/i;
     const taskRe=/^(?:set\s*up|install|stage|provision|upgrade|replace|repair|fix|check|inspect|clean|wipe|perform|preventive|troubleshoot|reformat|configure|transfer|migrate|test|validate|investigate|restore|retrigger|setup|cable management|ssd|ram|cpu|hdd|pos\s+(?:setup|installation))/i;
@@ -95,7 +104,7 @@
     for(let i=0;i<lines.length;i++) {
       const line=lines[i];
       if(!line) continue;
-      if(stopAt.test(line) && (inTasks||result.length)) {stopped=true;break;}
+      if(stopAt.test(line) && (inTasks||result.length)) break;
       if(/^(?:Please do the following for|Work Required|Scope of Work|Requested Activities|Action Required|Planned Activities|Activities to Perform)/i.test(line)) {inTasks=true;continue;}
       if(nonTasks.test(line)||/^(?:[A-Z ]{2,} :|Ticket Properties|Customer Information|Ticket Information)$/i.test(line)) continue;
       if(line.length>220) continue;
@@ -112,13 +121,13 @@
     // conversation must not change a provisioning REQUEST into an INCIDENT just
     // because it mentions replacement of a damaged cable or an old mail failure.
     const title=clean(text).split('\n')[0];
-    if(/^(?:request\s+for\b|service\s+request\b|\w[^\n]{0,90}\s*\|\s*request\s+for\b)/i.test(title)) return 'Request';
+    if(/^(?:request\s+for\b|service\s+request\b|\w[^\n]{0,90}(?:\||\s-\s|_)\s*request\s+for\b)/i.test(title)) return 'Request';
     if(/^(?:incident\b|\w[^\n]{0,90}\s*\|\s*incident\b)/i.test(title)) return 'Incident';
     if(/^hardware provisioning$/i.test(issue)) return 'Request';
     const s=(issue+' '+text).toLowerCase();
     // Classify a service failure from the actual incident, not from ordinary
     // planned repair tasks such as 'replace damaged cables'.
-    if(/(?:failed|failure|bugdown|black\s*screen|unresponsive|not\s+(?:booting|working|powering)|unable to|slow\s+pos|lagg(?:y|ing)|broken|crashed|error|outage|down\b)/i.test(s)) return 'Incident';
+    if(/(?:failed|failure|bugdown|black\s*screen|unresponsive|no power|not\s+(?:booting|working|powering|charging|responding)|unable to|slow\s+pos|pos\b.{0,16}\bslow|lagg(?:y|ing)|broken|crashed|error|outage|\bdown\b)/i.test(s)) return 'Incident';
     return 'Request';
   }
   function detectCategory(issue, text, explicit) {
@@ -128,46 +137,106 @@
     if(/(?:application|octopos|software|app support|login)/.test(lower) && !/(?:ram|ssd|hdd|desktop|pos|cpu|hardware|physical)/.test(lower)) return 'Software';
     return 'Hardware';
   }
-  function makeSubject(draft, originalSubject) {
+  const RETAIL_BRANDS = {
+    PENSHOPPE:'P-BTQ', OXYGEN:'O2-BTQ', REGATTA:'R-BTQ', FORME:'F-BTQ', MEMO:'M-BTQ', ACCESSORIES:'P-BTQ'
+  };
+  function retailBrand(value) {
+    const match=clean(value).match(/^(?:GABC[_ -]+)?(Penshoppe|Oxygen|OXGN|Regatta|Forme|Memo|Accessories)\b|^(?:[A-Z]\d+[ -]+)?(P|O2|R|F|M)[ -]+BTQ\b/i);
+    if(!match) return '';
+    if(match[1]) return match[1].toUpperCase().replace(/^OXGN$/, 'OXYGEN');
+    return Object.keys(RETAIL_BRANDS).find(brand=>RETAIL_BRANDS[brand]===match[2].toUpperCase()+'-BTQ')||'';
+  }
+  function subjectHasSerial(subject, serial) {
+    return !!serial && new RegExp('(?:^|[^A-Za-z0-9-])'+escapeRe(serial)+'(?=$|[^A-Za-z0-9-])','i').test(subject);
+  }
+  function subjectSerial(subject) {
+    const labeled=subject.match(/\b(?:S\/?N|serial\s*(?:no\.?|number|#))(?:[ \t]*[:#-]+[ \t]*|[ \t]+)([a-z0-9-]+)/i);
+    if(labeled) return serialClean(labeled[1]);
+    const codes=[...subject.matchAll(/\(([A-Z0-9-]{6,35})\)/gi)];
+    return codes.map(m=>m[1]).reverse().find(code=>/[A-Z]/i.test(code)&&!/^(?:INC|ITSD|SCTASK|RFS)-?\d+$/i.test(code)&&serialClean(code))?.toUpperCase()||'';
+  }
+  function withoutSubjectSerial(subject, serial) {
+    if(!serial) return subject;
+    const value=escapeRe(serial);
+    return squeeze(subject.replace(new RegExp('\\s*\\((?:(?:S\\/?N|serial number)[ \\t:#-]*)?'+value+'\\)|\\b(?:S\\/?N|serial number)[ \\t:#-]+'+value+'(?=$|[^A-Za-z0-9-])|[ \\t]+'+value+'$','gi'),' '));
+  }
+  function subjectParts(subject) {
+    subject=subject.replace(/^(?:(?:re|fw|fwd):\s*)+/i,'');
+    const parts=subject.match(/^(.+?)\s*\|\s*(.+)$/) ||
+      subject.match(/^(.+?)(?:\s*[-_]\s*)(Request for\b.+)$/i);
+    if(parts) return {prefix:clean(parts[1]), detail:clean(parts[2])};
+    const prefix=subject.match(/^(?:GABC[_ -]+(?:Penshoppe|Oxygen|OXGN|Regatta|Forme|Memo|Accessories)|F[MK]C|GADC|SCCP|WRKPOD|Certara)\b/i)?.[0]||'';
+    return {prefix, detail:clean(subject.slice(prefix.length)).replace(/^[-–—:]+\s*/, '')};
+  }
+  function makeSubject(draft, originalSubject, previousSerial='') {
     const serial=serialClean(draft.serialNumber);
     let subject=squeeze(originalSubject);
-    // The selected ticket subject can use an outlet code (R-BTQ) instead of the
-    // full store name (Regatta). A matching SERIAL is stronger evidence than a
-    // missing textual customer-name match; do not throw that subject away.
-    const matchesSerial=!!(serial && subject && new RegExp('(?:^|[^A-Za-z0-9])'+escapeRe(serial)+'(?:$|[^A-Za-z0-9])','i').test(subject));
-    const companyToken=(draft.company||'').toLowerCase().replace(/_+/g,' ').split(' ')[0];
-    if(subject && draft.company && !matchesSerial && companyToken && !subject.toLowerCase().includes(companyToken)) subject='';
+    if(previousSerial&&previousSerial!==serial) subject=withoutSubjectSerial(subject,previousSerial);
     if(!subject){
-      const head=draft.company||draft.accountName||'Customer';
-      const loc=draft.storeName||'';
-      const detail=draft.issueDescription||'Support';
-      const requestPrefix=draft.ticketCategory==='Request' && !/request|hardware provisioning|upgrade|installation/i.test(detail)?'Request for ':'';
-      const separateSite=loc && squeeze(loc).toLowerCase()!==squeeze(head).toLowerCase();
-      subject=`${head} | ${requestPrefix}${separateSite?loc+' : ':''}${detail}`;
-    }
-    if(serial){
-      // Add the exact device serial once and remove an unrelated trailing serial if present.
-      if(!new RegExp('(?:^|[^A-Za-z0-9])'+escapeRe(serial)+'(?:$|[^A-Za-z0-9])','i').test(subject)) {
-        subject=subject.replace(/\s*\([A-Z0-9-]{7,}\)\s*$/i,'');
-        subject+=` (${serial})`;
+      const head=squeeze(draft.company||draft.accountName);
+      const site=squeeze(draft.storeName);
+      const detail=squeeze(clean(draft.issueDescription).split('\n')[0]);
+      if(!detail) return '';
+      const brand=retailBrand(head)||retailBrand(site);
+      let topic=detail;
+      if(draft.ticketCategory==='Request'&&brand&&site) {
+        const store=site.replace(/^(?:GABC[_ -]+)?(?:Penshoppe|Oxygen|OXGN|Regatta|Forme|Memo|Accessories)\s+/i,'');
+        const outlet=/^(?:[A-Z]\d+[ -]+)?(?:P|O2|R|F|M)[ -]+BTQ\b/i.test(store)?store:RETAIL_BRANDS[brand]+' '+store;
+        topic='Request for '+outlet+' : '+detail.replace(/^Request for\s+/i,'');
+      } else if(site&&!head.toLowerCase().includes(site.toLowerCase())) {
+        topic=site+' : '+detail;
       }
+      subject=head?head+' | '+topic:topic;
     }
-    return subject.slice(0,230);
+    if(!serial||subjectHasSerial(subject.slice(0,230),serial)) return subject.slice(0,230).trimEnd();
+    subject=withoutSubjectSerial(subject,subjectSerial(subject));
+    const suffix=' ('+serial+')';
+    return subject.slice(0,230-suffix.length).trimEnd()+suffix;
+  }
+  function issueSummary(original, title, serial, tasks) {
+    const detail=withoutSubjectSerial(title,serial)
+      .replace(/\s*\((?:cancell?ed|January|February|March|April|May|June|July|August|September|October|November|December)\)\s*$/i,'')
+      .replace(/^Request for\s+.+?\s*:\s*(?=\S)/i,'');
+    if(detail&&!/^(?:(?:service )?request (?:for )?(?:support|assistance)|onsite support|support)$/i.test(detail)) return detail;
+    if(/\b(?:hardware provisioning|set\s*up\s+(?:one|1)\s+set\s+of\s+pos|(?:pos\s+)?(?:install(?:ation)?|deploy(?:ment)?)\s+(?:a\s+|(?:one|1)\s+)?(?:new\s+)?pos)\b/i.test(original)) {
+      return 'Hardware Provisioning';
+    }
+    const lines=original.split('\n').map(squeeze).filter(line=>line.length<230 &&
+      !fieldBoundary.test(line)&&!sectionBoundary.test(line)&&!requestStart.test(line));
+    const symptom=lines.find(line=>/\b(?:bugdown|lagging|no power|not (?:booting|charging|working|responding|powering)|slow|outage|unreachable|failed|down)\b/i.test(line));
+    const request=lines.find(line=>/^(?:please|kindly|we (?:need|would like)|can you)\b/i.test(line) &&
+      /\b(?:check|inspect|install|replace|upgrade|repair|configure|troubleshoot|deliver|schedule|inventory|reimage|backfill|set up|health check)\b/i.test(line));
+    return symptom||tasks.slice(0,2).join('\n')||request||detail;
   }
   function extract(source, profile={}) {
     const raw=clean(source);
-    const original=sourceRequest(raw);
-    const formalCompany=fromZohoField(raw,'Customer Company Name');
-    const site=customerSite(original,raw);
-    const serial=serialClean(fromZohoField(raw,'Serial Number')) ||
-       serialClean(fromLabeledText(original,['Serial #','Serial Number','Serial No.','Serial No','SN','S/N','Service Tag'])) ||
-       serialClean(fromLabeledText(raw,['Serial #','Serial Number','Serial No.','SN','S/N'])) ||
-       serialClean(selectedSubject(raw).match(/\(([A-Za-z0-9-]{6,35})\)\s*$/)?.[1]);
     const subject=selectedSubject(raw);
-    const issue=fromZohoField(raw,'Issue Description') || fromLabeledText(original,['Issue Description','Concern','Problem','Issue','Activity']) ||
-       (/(?:hardware provisioning|set up (?:one|1) set of pos|ssd upgrade|ram upgrade)/i.test(original)?'Hardware Provisioning':'') ||
-       (/(?:pos.*(?:lag|slow|bugdown))/i.test(subject)?'POS Performance Issue':'');
-    const ticketCategory=detectIntent((subject||'')+'\n'+original,issue,fromZohoField(raw,'Ticket Category'));
+    const titleSerial=subjectSerial(subject);
+    const fieldSerial=serialClean(fromZohoField(raw,'Serial Number'));
+    const original=sourceRequest(raw,fieldSerial||titleSerial);
+    const formalCompany=fromZohoField(raw,'Customer Company Name') || fromZohoField(raw,'Custom Company Name') ||
+        fromZohoField(raw,'Company Name') ||
+        fromLabeledText(original,['Customer Company','Client Name','Company','Customer','Client']);
+    const title=subjectParts(subject);
+    const requestSite=title.detail.match(/^Request for\s+(.+?)\s*:\s*\S/i)?.[1]||'';
+    const statedSite=customerSite(original);
+    const site=statedSite||requestSite||customerSite(raw);
+    const brand=retailBrand(title.prefix)||retailBrand(requestSite)||retailBrand(formalCompany)||retailBrand(site);
+    const brandCompany=brand?'GABC_'+brand:'';
+    const account=fromZohoField(raw,'Account Name') || (brandCompany||/\b(?:GABC|Golden ABC)\b/i.test(formalCompany)?'Golden ABC, Incorporated':'');
+    const namedRetailCompany=/^GABC[_ -]+(?:Penshoppe|Oxygen|OXGN|Regatta|Forme|Memo|Accessories)$/i.test(title.prefix);
+    const company=formalCompany || (namedRetailCompany?brandCompany:'') ||
+      (!brand && title.prefix ? title.prefix : '') ||
+      (subject && statedSite ? statedSite : brandCompany) || site || title.prefix || account;
+    const serial=fieldSerial ||
+       serialClean(fromLabeledText(original,['Serial #','Serial Number','Serial No.','Serial No','SN','S/N','Service Tag'])) ||
+       titleSerial;
+    const tasks=extractActivities(original,raw);
+    const explicitIssue=fromZohoField(raw,'Issue Description',true) ||
+      fromLabeledText(original,['Problem Description','Reported Problem','Concern','Problem','Issue/Request','Issue','Activity']);
+    const issue=explicitIssue || issueSummary(original,title.detail,titleSerial||serial,tasks);
+    const explicitKind=fromZohoField(raw,'Ticket Category');
+    const ticketCategory=detectIntent(subject+'\n'+original,issue,explicitKind);
     const category=detectCategory(issue,subject+' '+original,fromZohoField(raw,'Issue Category'));
     const subcat=fromZohoField(raw,'Issue Sub-Category') ||
        (category==='Hardware' && ticketCategory==='Request' && /(pos|desktop|hardware provision)/i.test(issue+' '+original)?'Desktop':'') ||
@@ -178,36 +247,27 @@
     const agent=name || inputAgent;
     const address=fromLabeledText(original,['Address','Site Address','Store Address','Installation Address','Work Location','Service Address']) ||
         fromZohoField(raw,'Customer Location Address') || fromLabeledText(raw,['Address','Site Address','Store Address']);
-    const account=fromZohoField(raw,'Account Name') || (/(?:gabc|penshoppe|oxygen|regatta|memo)/i.test((formalCompany||'')+' '+site)?'Golden ABC, Incorporated':'');
-    // In Managed Shared Service the CSA/customer-company field should identify
-    // the LOCATION ACTUALLY RECEIVING SERVICE. 'Store Name', 'Branch', or the
-    // 'Please do the following for ...' phrase is authoritative for that field.
-    // Keep the corporate Zoho account separately. This also works for Regatta,
-    // Hemmersbach, FMC and future stores, not just Oxygen/Penshoppe.
-    const company=site || formalCompany || (account && !/Golden ABC/i.test(account)?account:'') || '';
-    const titleCaseHint=issue||(/^\s*Request/i.test(subject)?'Hardware Provisioning':'');
     const out={
-      ticketNumber:(raw.match(/\bReply All\s*\n\s*#\s*(\d{4,})/i)?.[1]||''),
+      ticketNumber:(raw.match(/\bReply All\s*\n\s*#\s*(\d{4,})/i)?.[1]||
+        (fromZohoField(raw,'Ticket Number')||fromZohoField(raw,'Ticket Id')).match(/^#?\s*(\d{4,})$/)?.[1]||''),
       company, accountName:account,storeName:site,customerLocationAddress:address,
       contactName:fromLabeledText(original,['Primary Contact Person','Contact Person','Contact Name']) ||
         (raw.match(/Contact Info\s*\n\s*([^\n]+)/i)?.[1]||''),
       phoneNumber:fromZohoField(raw,'Phone') || fromLabeledText(original,['Phone Number','Telephone Number','Primary Contact Number','Contact Number']) || '0',
       mobileNumber:fromZohoField(raw,'Mobile Number')||fromLabeledText(original,['Mobile Number','Cellphone Number','Secondary Contact Number'])||'0',
-      subject:'',issueDescription:titleCaseHint,description:'',ticketCategory,issueCategory:category,issueSubCategory:subcat,
+      subject:'',subjectAuto:!subject,issueDescription:issue,description:'',ticketCategory,issueCategory:category,issueSubCategory:subcat,
       severityLevel:fromZohoField(raw,'Severity Level') || (ticketCategory==='Incident'?'Sev3':'Sev4'),
       priority:fromZohoField(raw,'Priority') || 'Medium',
       supportLevel:fromZohoField(raw,'Support Level') || (assigned?'Level 2':''),
       supportAgent:agent,assignedEngineer:assigned,serialNumber:serial,
       channel:fromZohoField(raw,'Channel') || 'Email',layout:'Managed Shared Service',
-      engineerTasks:extractActivities(original,raw),
+      engineerTasks:tasks,
       notes:'',
       originalText:original.slice(0,5000),
-      evidence: { company:!!formalCompany, serial:!!serial, category:!!fromZohoField(raw,'Ticket Category'),
-        assignment:!!assigned, tasks:!!extractActivities(original,raw).length }
+      evidence: { company:!!formalCompany, serial:!!serial, category:!!explicitKind,
+        assignment:!!assigned, tasks:!!tasks.length }
     };
     out.subject=makeSubject(out,subject);
-    const activity=out.engineerTasks.length ? `\nRequested activities:\n${out.engineerTasks.map((x,i)=>`${i+1}. ${x}`).join('\n')}` : '';
-    out.description=''; // The Managed Services Description starts blank by request.
     return out;
   }
   function sanitize(draft) {
@@ -218,7 +278,8 @@
     }
     r.phoneNumber=r.phoneNumber||'0';r.mobileNumber=r.mobileNumber||'0';
     r.engineerTasks=Array.isArray(r.engineerTasks)?unique(r.engineerTasks).slice(0,20):[];
-    if(r.serialNumber&&!r.subject.toUpperCase().includes(r.serialNumber))r.subject=(r.subject?r.subject.replace(/\s*\([A-Z0-9-]{6,}\)\s*$/i,'').trim()+' ('+r.serialNumber+')':makeSubject(r,''));
+    r.subjectAuto=r.subjectAuto ?? !r.subject;
+    r.subject=makeSubject(r,r.subjectAuto?'':r.subject);
     return r;
   }
   function payload(draft, profile={}) {

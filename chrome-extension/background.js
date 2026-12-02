@@ -137,7 +137,10 @@ import "./zerto-capture-worker.js";
     const payload = { ...message.payload, __mauEdit: {
       mode: "edit", ticketId,
       replaceIdentity: message.replaceIdentity === true,
-      updateSupportAgent: message.updateSupportAgent === true
+      updateSupportAgent: message.updateSupportAgent === true,
+      overwriteIntake: message.confirmedEdit === true && message.overwriteIntake === true,
+      supportLevelOverride: message.confirmedEdit === true && ["Level 1", "Level 1.5", "Level 2"].includes(message.supportLevelOverride)
+        ? message.supportLevelOverride : ""
     } };
     targetUrlByTabId.set(tabId, parsed.url);
     await setStoredTabId(tabId);

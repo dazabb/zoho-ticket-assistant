@@ -5,7 +5,7 @@
   const fields=[
     ['company','Customer Company Name'],['accountName','Account Name'],
     ['storeName','Store / Site'],['customerLocationAddress','Customer Location Address'],
-    ['subject','Subject','textarea'],['issueDescription','Issue Description'],
+    ['subject','Subject','textarea'],['issueDescription','Issue Description','textarea'],
     ['ticketCategory','Ticket Category','category'],['issueCategory','Issue Category'],
     ['issueSubCategory','Issue Sub-Category'],['serialNumber','Serial Number'],
     ['severityLevel','Severity Level','severity'],['priority','Priority','priority'],
@@ -203,7 +203,10 @@
       if(key==='supportAgent' && state.profileAgent){control.readOnly=true;control.title='Uses your selected MAU profile';}
       control.value=key==='engineerTasks'?state.draft.engineerTasks.join('\n'):text(state.draft[key]);
       control.addEventListener('input',()=>onFieldChange(key,control.value));
-      control.addEventListener('change',()=>onFieldChange(key,control.value));
+      control.addEventListener('change',()=>{
+        onFieldChange(key,control.value);
+        if(key==='subject') control.value=state.draft.subject;
+      });
       wrapper.append(control);
       if(key==='issueSubCategory') {
         const help=document.createElement('span');help.className='hint';help.textContent='Review the available options in your Managed Services layout.';wrapper.append(help);
@@ -214,14 +217,16 @@
   function onFieldChange(key,value){
     if(!state.draft)return;
     if(key==='supportAgent' && state.profileAgent){state.draft.supportAgent=state.profileAgent;return;}
+    const previousSerial=state.draft.serialNumber;
     if(key==='engineerTasks')state.draft[key]=value.split('\n').map(x=>x.replace(/^\s*[-*•\d.)]+\s*/,'').trim()).filter(Boolean);
+    else if(key==='serialNumber')state.draft.serialNumber=M.serialClean(value);
     else state.draft[key]=value;
     if(key==='company'||key==='accountName')refreshCc();
-    if(key==='serialNumber'){
-      const prior=state.draft.subject;
-      state.draft.serialNumber=M.serialClean(value);
-      state.draft.subject=M.makeSubject(state.draft,prior);
-      const subjectEl=$('field-subject');if(subjectEl)subjectEl.value=state.draft.subject;
+    if(key==='subject')state.draft.subjectAuto=!text(value);
+    if(key==='serialNumber'||key==='subject'||(state.draft.subjectAuto&&
+        ['company','accountName','storeName','issueDescription','ticketCategory'].includes(key))){
+      state.draft.subject=M.makeSubject(state.draft,state.draft.subjectAuto?'':state.draft.subject,previousSerial);
+      if(key!=='subject')$('field-subject').value=state.draft.subject;
     }
     if(key==='ticketCategory' && !state.draft.severityLevel){
       state.draft.severityLevel=value==='Request'?'Sev4':'Sev3';
@@ -323,7 +328,8 @@
       'Return ONLY a compact JSON object using these keys: company, accountName, storeName, customerLocationAddress, serialNumber, issueDescription, ticketCategory, issueCategory, issueSubCategory, description, engineerTasks (array).',
       'Do not invent ticket numbers, serial numbers, sites, engineer assignments or completed actions. Do not copy a technician update for another store/device.',
       'For hardware provisioning or scheduled upgrade: Request. For existing failed, slow, damaged, or nonworking equipment: Incident unless the selected Zoho ticket explicitly states otherwise.',
-      'Preserve exact serial case and values; use short issue descriptions. Put actual planned activities under engineerTasks, not packing lists or technician tools.',
+      'Use the explicit Customer Company Name if shown. Keep Account Name and Store / Site as separate fields. For Golden ABC outlets, use the GABC_BRAND company code when the request identifies the brand and gives no explicit company value.',
+      'Preserve serial values. Use the actual reported symptom or named service for Issue Description. Put actual planned activities under engineerTasks.',
       'Ticket source (may include unrelated Zoho lists and subsequent comments):\n'+source.slice(0,25000)
     ].join('\n\n');
     try{
@@ -347,7 +353,7 @@
         if(!existing.engineerTasks.length&&Array.isArray(values.engineerTasks)){
           existing.engineerTasks=values.engineerTasks.filter(x=>typeof x==='string'&&!/^(?:screwdriver|usb flash|rj45|thermal paste|tools to bring)/i.test(x)).slice(0,12);
         }
-        existing.subject=M.makeSubject(existing,existing.subject);lockProfileAgent();
+        existing.subject=M.makeSubject(existing,existing.subjectAuto?'':existing.subject);lockProfileAgent();
         state.messages.zoho.push({role:'assistant',text:'Reviewed the request and screenshots. The ticket fields are ready to check.'});
         show('Ticket ready. Review the details before autofill.','success');
       }
@@ -396,9 +402,6 @@ Current approved draft:\n${context.slice(0,9000)}\n\nRecent discussion:\n${messa
     const d=M.sanitize(state.draft);
     if(!d.company){show('Enter the Customer Company Name before opening Zoho.','error');setMode('zoho');$('field-company')?.focus();return;}
     if(!d.subject||!d.issueDescription){show('Add a subject and issue description before opening Zoho.','error');setMode('zoho');return;}
-    if(/hardware/i.test(d.issueCategory)&&!d.serialNumber&&/(pos|desktop|laptop|hardware provisioning)/i.test(d.subject+' '+d.issueDescription)){
-      show('Please enter the device serial number for this hardware ticket.','error');setMode('zoho');$('field-serialNumber')?.focus();return;
-    }
     const url=text($('newZohoUrl').value)||DEFAULT_URL;
     if(url!==DEFAULT_URL){
       show('Check the New Ticket page address under Zoho settings.','error');return;

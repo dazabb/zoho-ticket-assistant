@@ -125,7 +125,7 @@
           </div>
           <div class="workspace-actions">
             <button type="button" id="openZohoExtensionInstallBtn" class="zoho-setup-button" title="Install the Zoho Desk autofill extension">Install extension</button>
-            <button id="createZohoTicketBtn" title="Open Zoho Desk using the latest generated ticket fields">Create Ticket</button>
+            <button id="createZohoTicketBtn" title="Open Zoho Desk using the latest generated ticket fields">Fill Zoho Form</button>
           </div>
         </div>
         <div id="editor"></div>
@@ -154,7 +154,7 @@
               <span class="gemini-model-name">Gemini</span>
               
             </div>
-            <div class="model-tool-actions"><span id="usageCounterInline" class="usage-counter-inline" title="Requests today">0 today</span><button type="button" id="chatNewChatBtn" class="model-api-link">＋ New chat</button><button type="button" id="chatCreateTicketBtn" class="model-api-link" title="Use the latest Zoho fields">Create Ticket</button><button type="button" class="model-api-link" id="chatApiKeyBtn">API key</button><button id="clear-chat-btn" title="Clear this chat">Clear</button></div>
+            <div class="model-tool-actions"><span id="usageCounterInline" class="usage-counter-inline" title="Requests today">0 today</span><button type="button" id="chatNewChatBtn" class="model-api-link">＋ New chat</button><button type="button" id="chatCreateTicketBtn" class="model-api-link" title="Use the latest Zoho fields">Fill Zoho Form</button><button type="button" class="model-api-link" id="chatApiKeyBtn">API key</button><button id="clear-chat-btn" title="Clear this chat">Clear</button></div>
           </div>
           <div class="output-selector" role="group" aria-label="Separate ticket conversations">
             
@@ -204,14 +204,14 @@
       <div id="zohoExtensionInstallSteps">
         <p class="zoho-extension-intro">Install the extension once to fill new or existing Zoho tickets.</p>
         <ol class="zoho-extension-steps">
-          <li><a id="downloadZohoExtension" href="MAU-Zoho-Extension-v1.6.9.zip" download="MAU-Zoho-Extension-v1.6.9.zip">Download extension v1.6.9</a> and extract the ZIP.</li>
+          <li><a id="downloadZohoExtension" href="MAU-Zoho-Extension-v1.6.11.zip" download="MAU-Zoho-Extension-v1.6.11.zip">Download extension v1.6.11</a> and extract the ZIP.</li>
           <li>Open <strong>chrome://extensions</strong> in Chrome. <button type="button" class="zoho-copy-link" id="copyChromeExtensionsUrl">Copy address</button></li>
           <li>Turn on <strong>Developer mode</strong>, then click <strong>Load unpacked</strong> and select the <strong>MAU-Zoho-Extension</strong> folder.</li>
           <li>If you had an older MAU extension, remove it first. Return here and click <strong>Refresh</strong>.</li>
         </ol>
       </div>
       <div class="zoho-extension-dialog-actions"><button type="button" id="checkZohoExtensionBtn" class="zoho-primary">Refresh</button><button type="button" id="closeZohoExtensionBottomBtn">Close</button></div>
-      <p class="zoho-extension-help">After refreshing, use <strong>Create Ticket</strong> to fill a new ticket or choose an open Edit Ticket tab. Review the details before saving in Zoho.</p>
+      <p class="zoho-extension-help">Use <strong>Fill Zoho Form</strong> to fill a new SANDZ form or choose an open Edit Ticket tab.</p>
     </section>
   </div>
 
@@ -263,6 +263,8 @@
   <script src="library/zoho_desk_documentation.js"></script>
   <script src="library/user-gemini.js"></script>
   <script src="library/account-history.js"></script>
+  <script src="library/sandz-account-reference.js"></script>
+  <script src="library/sandz-ticket-intake.js"></script>
   <script src="library/service-line.js"></script>
   <script src="library/sandz-ticket-rules.js"></script>
   <script src="library/customer-safety.js"></script>
@@ -272,7 +274,8 @@
   <script src="library/ticket-consistency.js"></script>
   <script src="library/ticket-companions.js"></script>
   <script src="library/init.js"></script>
-  <script src="library/zoho-extension-setup.js?v=1.6.9"></script>
+  <script src="library/mau-extension-version.js"></script>
+  <script src="library/zoho-extension-setup.js?v=1.6.11"></script>
   <script src="library/zoho-ui-autofill.js"></script>
   <script src="library/navigation.js"></script>
   <script src="library/account-reference.js"></script>

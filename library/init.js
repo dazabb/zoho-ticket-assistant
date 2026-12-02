@@ -303,8 +303,8 @@ Account Name rule:
 - The January–October 2026 ticket history export has Customer Company Name and Subject columns but does NOT provide Zoho's exact Account Name field.
 - Use the exact verified Zoho Account Name ONLY when it appears in the SANDZ reference or is explicitly supplied as confirmed by the user.
 - Do not guess Account Name by adding " - Sandz" to Customer Company Name or copying a historical subject label.
-- If not verified, write Account Name: Verify exact account in Zoho Desk. The Create Ticket autofill should leave unverified Account Name empty for manual selection.
-- Never combine two different customers into one Account Name. The Create Ticket autofill does not populate manual-only fields such as Department, Contact Name, Email, Phone, or Mobile Number.
+- If not verified, write Account Name: Verify exact account in Zoho Desk. The workspace checks its exact account reference and asks for a choice if multiple accounts are plausible.
+- Never combine two different customers into one Account Name. The workspace derives intake fields from the source evidence.
 
 SE and PM/SD matching rules:
 - Resolve SE's that can handle this ticket from the SI and MS Customer Database.
@@ -933,8 +933,9 @@ Severity answer structure:
       .replace(/\r\n/g, "\n");
   }
 
-  const TICKET_FIELD_NAMES = ["Customer Company Name", "Account Name", "Subject", "Description", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions", "SE's that can handle this ticket", "PM/SD of this account"];
-  const SHORT_FIELDS = new Set(["Customer Company Name", "Account Name", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions"]);
+  const INTAKE_FIELD_NAMES = ["Contact Name", "Email", "Phone", "Mobile Number", "Channel", "Ticket Source", "Support Level"];
+  const TICKET_FIELD_NAMES = ["Customer Company Name", "Account Name", "Subject", "Description", "Issue Description", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions", "SE's that can handle this ticket", "PM/SD of this account", ...INTAKE_FIELD_NAMES];
+  const SHORT_FIELDS = new Set(["Customer Company Name", "Account Name", "Ticket Category", "Issue Category", "Issue Subcategory", "Issue Sub-Category", "Severity", "Priority", "Supported Portfolio", "Technology/Platform", "Ticket Owner", "Solutions", ...INTAKE_FIELD_NAMES]);
 
   function renderSupportNotes(notes) {
     let html = "";
@@ -1190,7 +1191,8 @@ Severity answer structure:
   function renderTicketReply(parsed) {
     const source = escapeHtml(parsed.raw);
     const sections = [
-      {title:"Ticket details",keys:["Customer Company Name","Account Name","Subject","Description"]},
+      {title:"Ticket details",keys:["Customer Company Name","Account Name","Subject","Description","Issue Description"]},
+      {title:"Intake",keys:INTAKE_FIELD_NAMES},
       {title:"Zoho classification",keys:["Ticket Category","Issue Category","Issue Subcategory","Issue Sub-Category","Severity","Priority","Supported Portfolio","Technology/Platform","Ticket Owner","Solutions"]},
       {title:"Assignment · reference contacts (verify current ownership)",keys:["SE's that can handle this ticket","PM/SD of this account"]}
     ];
@@ -3171,9 +3173,6 @@ Severity answer structure:
       if (/^Description:\s*.*$/im.test(updated)) {
         updated = updated.replace(/^Description:\s*.*$/im, `Description: ${normalizedDescription}`);
       }
-      if (/^Issue Description:\s*.*$/im.test(updated)) {
-        updated = updated.replace(/^Issue Description:\s*.*$/im, `Issue Description: ${normalizedDescription}`);
-      }
     }
     return updated;
   }
@@ -3286,10 +3285,13 @@ Severity answer structure:
       }
       const imageParts = await Promise.all(state.attachments.filter(a => a.status === 'ready' && a.file).slice(0,4).map(fileToGeminiImage));
       if (imageParts.length) prompt += "\n\nIMPORTANT: The user provided actual screenshots as image parts. Read the images directly. Extract only visible facts and exact errors. Do not ask the user to paste text already visible in the screenshots. Treat user-provided company name as intended customer, but flag if the screenshot clearly belongs to another company. Do not invent unreadable fields or claim actions were performed.";
+      if (mode === 'standard' && imageParts.length) prompt += "\nAfter the ticket block, add one line, Intake Screenshot: Viber, Microsoft Teams, Email, Web, or Unknown. Classify the visible outer interface of the original intake. A monitoring image embedded inside a chat still counts as chat. Use Unknown when screenshots disagree or the interface is unclear.";
       const reply = await fetchTeamAiResponse(prompt, mode === 'qa' || mode === 'bridge' || mode === 'email', imageParts);
       // Prevent delayed responses from being inserted into another profile or chat.
       if (state.activeProfileId !== sendingProfile || state.activeSessionId !== sendingSession) return;
-      let normalizedReply = normalizeAssistantOutput(reply, mode);
+      const screenshotLine = /^[ \t]*Intake Screenshot:[ \t]*(Viber|Microsoft Teams|Email|Web|Unknown)[ \t]*$/im;
+      const screenshotKind = imageParts.length && mode === 'standard' ? reply.match(screenshotLine)?.[1] : '';
+      let normalizedReply = normalizeAssistantOutput(reply.replace(screenshotLine, ''), mode);
       if(mode==='email' && window.MAUTicketCompanions){
         const prior=[...state.chatConversation].reverse().find(item=>item.role==='model' && item.parts?.[0]?.text);
         normalizedReply=window.MAUTicketCompanions.finishEmail(normalizedReply,combinedInput,prior?.parts?.[0]?.text||'');
@@ -3335,6 +3337,15 @@ Severity answer structure:
         const wrongName=nameLine && safety.fromValue(nameLine[1]) && safety.fromValue(nameLine[1]).key !== lockedCustomer.key;
         const wrongSubject=subjectLine && safety.fromValue(subjectLine[1].replace(/^SANDZ-(?:MSDCO|SI)-/i,'')) && safety.fromValue(subjectLine[1].replace(/^SANDZ-(?:MSDCO|SI)-/i,'')).key !== lockedCustomer.key;
         if (wrongName || wrongSubject) throw new Error('Customer mismatch detected in the generated ticket. Nothing was copied or sent. Please generate again with the correct current ticket.');
+      }
+      if (mode === 'standard' && window.MAUSandzTicketIntake && /^Subject:/mi.test(normalizedReply)) {
+        const intake = window.MAUSandzTicketIntake;
+        const evidence = intake.read(userText, scopedContext.ocrText, screenshotKind);
+        const company = normalizedReply.match(/^Customer Company Name:[ \t]*(.*)$/mi)?.[1] || '';
+        const verifiedAccount = normalizedReply.match(/^Account Name:[ \t]*(.*)$/mi)?.[1] || '';
+        const account = intake.resolveAccount(company, evidence['Account Name'], verifiedAccount);
+        evidence['Account Name'] = account.value || 'Verify exact account in Zoho Desk';
+        normalizedReply = intake.writeFields(normalizedReply, evidence);
       }
       state.chatConversation.push({
         role: "user",

@@ -3,7 +3,7 @@
 
   const HASH_KEY = "zta";
   const PANEL_ID = "ticket-assistant-autofill-panel";
-  const SCRIPT_REVISION = "MAU-3.2.5-sandz-serial-blank";
+  const SCRIPT_REVISION = "MAU-1.6.11-sandz-autofill";
   const ACTION_PREPARE_OR_FOCUS = "prepareOrFocusZohoTab";
   const ACTION_AUTOFILL = "autofillZohoTicket";
   const ACTION_LIST_EDIT = "listOpenZohoEditTickets";
@@ -56,6 +56,11 @@
   const PROTECTED_FIELD_LABELS = new Set([
     "Serial Number"
   ]);
+  const MANAGED_TEXT_LABELS = new Set(["Customer Company Name", "Subject", "Issue Description"]);
+  const SANDZ_NEW_FIELDS = new Set(["Layout", "Account Name", "Contact Name", "Email", "Phone", "Mobile Number", "Ticket Owner", "Status"]);
+  const SANDZ_CONTACT_FIELDS = new Set(["Contact Name", "Email", "Phone", "Mobile Number"]);
+  const SANDZ_EXACT_DROPDOWNS = new Set(["Layout", "Account Name", "Contact Name", "Ticket Owner", "Status", "Channel", "Ticket Source", "Support Level"]);
+  const WRITABLE_TEXT_FIELD = 'input:not([type="hidden"]):not([readonly]):not([disabled]), textarea:not([readonly]):not([disabled]), [contenteditable="true"]';
 
   const FIELD_DEFINITIONS = {
     "Department": {
@@ -82,15 +87,18 @@
         'lyte-yield[data-id="account_name"]',
         '[data-id="accountId"] input',
         '[data-test-id="accountId"] input',
-        'input[placeholder*="Account" i]',
         '[data-id="account_name"] input',
         'lyte-yield[data-id="account_name"] input',
-        '[role="combobox"][aria-label*="Account" i]'
+        '[role="combobox"][aria-label="Account Name" i]',
+        'input[aria-label="Account Name" i]'
       ]
     },
     "Contact Name": {
       kind: "text",
       selectors: [
+        'input[data-id="contactId"]',
+        '[data-id="contactId"] input',
+        '[data-test-id="contactId"] input',
         'input[data-id="contact_name"]',
         'input[data-test-id="contact_name"]',
         'input[aria-labelledby="Contact Name"]'
@@ -123,6 +131,11 @@
       selectors: [
         'input[data-id="cf_customer_company"]',
         'input[data-test-id="cf_customer_company"]',
+        'input[data-id="cf_customer_company_name"]',
+        'input[data-test-id="cf_customer_company_name"]',
+        '[data-id="cf_customer_company"] input',
+        '[data-test-id="cf_customer_company"] input',
+        'input[name="cf_customer_company"]',
         'input[aria-labelledby="Customer Company Name"]'
       ]
     },
@@ -131,6 +144,9 @@
       selectors: [
         'input[data-id="subject"]',
         'input[data-test-id="subject"]',
+        '[data-id="subject"] input',
+        '[data-test-id="subject"] input',
+        'input[name="subject"]',
         'input[aria-labelledby="Subject"]'
       ]
     },
@@ -282,6 +298,11 @@
       kind: "dropdown",
       selectors: [
         'input[data-id="channel_textBox"]',
+        'input[data-test-id="channel_textBox"]',
+        'select[name="channel"]',
+        '[data-id="channel"] input',
+        '[data-test-id="channel"] input',
+        '[aria-label="Channel"]',
         'input[aria-labelledby="Channel"]'
       ]
     },
@@ -289,6 +310,13 @@
       kind: "dropdown",
       selectors: [
         'input[data-id="ticket_source_textBox"]',
+        'input[data-test-id="ticket_source_textBox"]',
+        '[data-id="ticket_source"] input',
+        '[data-id="cf_ticket_source"] input',
+        '[data-test-id="cf_ticket_source"] input',
+        'input[data-id="property(cf_ticket_source)"]',
+        'select[name="ticket_source"]',
+        '[aria-label="Ticket Source"]',
         'input[aria-labelledby="Ticket Source"]'
       ]
     },
@@ -297,6 +325,15 @@
       selectors: [
         'textarea[data-id="property(cf_issue_description)"]',
         'textarea[data-test-id="property(cf_issue_description)"]',
+        '[data-id="property(cf_issue_description)"] textarea',
+        '[data-test-id="property(cf_issue_description)"] textarea',
+        'textarea[data-id="cf_issue_description"]',
+        'textarea[data-test-id="cf_issue_description"]',
+        '[data-id="cf_issue_description"] textarea',
+        '[data-test-id="cf_issue_description"] textarea',
+        'textarea[name="cf_issue_description"]',
+        'input[data-id="cf_issue_description"]',
+        'input[data-test-id="cf_issue_description"]',
         'textarea[aria-labelledby="Issue Description"]'
       ]
     },
@@ -393,7 +430,6 @@
     "Priority",
     "Channel",
     "Ticket Source",
-    "Layout",
     "Assigned Engineer",
     "Customer Location Address",
     "Serial Number",
@@ -1000,6 +1036,32 @@
     return null;
   }
 
+  function findManagedTextControl(label) {
+    const direct = resolveDefinitionControl(label);
+    if (direct?.matches(WRITABLE_TEXT_FIELD)) return direct;
+
+    const names = label === "Customer Company Name" ? [label, "Custom Company Name"] : [label];
+    const matchesLabel = text => names.some(name => looseNormalize(name) === looseNormalize(text));
+    const associated = Array.from(document.querySelectorAll(WRITABLE_TEXT_FIELD)).find(control => {
+      if (!isVisible(control) || control.closest("#" + PANEL_ID)) return false;
+      if (matchesLabel(control.getAttribute("aria-label"))) return true;
+      if (Array.from(control.labels || []).some(el => matchesLabel(visibleText(el)))) return true;
+      const labelIds = (control.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean);
+      return matchesLabel(labelIds.map(id => document.getElementById(id)?.textContent || "").join(" "));
+    });
+    if (associated) return associated;
+
+    // Some Zoho custom fields place the label next to a nested native input.
+    for (const name of names) {
+      const labelEl = findLabelElement(name);
+      if (!labelEl || !matchesLabel(visibleText(labelEl))) continue;
+      const row = labelEl.parentElement;
+      const controls = Array.from(row?.querySelectorAll(WRITABLE_TEXT_FIELD) || []).filter(isVisible);
+      if (controls.length === 1 && !controls[0].closest("#" + PANEL_ID)) return controls[0];
+    }
+    return null;
+  }
+
   function setNativeValue(el, value) {
     const proto = Object.getPrototypeOf(el);
     const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
@@ -1014,9 +1076,20 @@
   }
 
   function fireMouseEvents(el) {
+    if (!isFieldAction(el)) return;
     ["mousedown", "mouseup", "click"].forEach((type) => {
       el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
     });
+  }
+
+  function isFieldAction(element) {
+    if (!element || !isVisible(element) || element.closest("#"+PANEL_ID) ||
+        element.disabled || element.getAttribute("aria-disabled") === "true") return false;
+    const button = element.closest('button,input[type="submit"],input[type="image"],[role="button"]');
+    const action = button || element;
+    const text = normalize(action.getAttribute("aria-label") || action.getAttribute("title") || visibleText(action) || action.value);
+    return !(button?.form && /^(?:submit|image)$/i.test(button.type)) &&
+      !/^(?:save|submit|create ticket|send|update ticket)(?:\b|$)/i.test(text);
   }
 
   function fireInputEvents(el) {
@@ -1069,17 +1142,14 @@
     return normalize(parts.join(" "));
   }
 
-  function isInsideProtectedField(control) {
+  function isInsideProtectedField(control, exactMatch=false) {
     if (!control) return false;
     for (const protectedLabel of PROTECTED_FIELD_LABELS) {
       const protectedControl = resolveDefinitionControl(protectedLabel);
       if (protectedControl && (protectedControl === control || protectedControl.contains?.(control) || control.contains?.(protectedControl))) {
         return true;
       }
-      const context = controlContextSnapshot(control);
-      if (context.includes(normalize(protectedLabel))) {
-        return true;
-      }
+      if (!exactMatch && controlContextSnapshot(control).includes(normalize(protectedLabel))) return true;
     }
     return false;
   }
@@ -1089,7 +1159,7 @@
     const context = controlContextSnapshot(control);
     const exactMatch = EXACT_DEFINITION_CONTROLS.has(control);
     if (PROTECTED_FIELD_LABELS.has(label)) return true;
-    if (isInsideProtectedField(control)) return false;
+    if (isInsideProtectedField(control, exactMatch)) return false;
     if (exactMatch) return true;
     if (label === "Priority") {
       if (!context.includes("priority")) return false;
@@ -1269,7 +1339,7 @@
   }
 
   async function setRichTextLike(control, value) {
-    if (!control || !String(value || "").trim()) return false;
+    if (!isFieldAction(control) || !String(value || "").trim()) return false;
     control.scrollIntoView({ block: "center", inline: "nearest" });
     await sleep(TEXT_INTERACTION_DELAY_MS);
 
@@ -1284,7 +1354,7 @@
   }
 
   async function setTextLike(control, value) {
-    if (!control || !String(value || "").trim()) return false;
+    if (!isFieldAction(control) || !String(value || "").trim()) return false;
     control.scrollIntoView({ block: "center", inline: "nearest" });
     await sleep(TEXT_INTERACTION_DELAY_MS);
 
@@ -1372,7 +1442,7 @@
   async function clickBestOption(value, roots, label) {
     const scopes = (roots && roots.length ? roots : [document]).filter(Boolean);
     for (const scope of scopes) {
-      const options = findVisibleOptions(value, scope, label);
+      const options = findVisibleOptions(value, scope, label).filter(isFieldAction);
       if (!options.length) continue;
       options[0].scrollIntoView({ block: "center", inline: "nearest" });
       options[0].click();
@@ -1407,7 +1477,7 @@
 
     for (const scope of scopes) {
       const match = Array.from(scope.querySelectorAll("[data-value]"))
-        .filter(isVisible)
+        .filter(isFieldAction)
         .filter((el) => !el.closest(`#${PANEL_ID}`))
         .find((el) => {
           const dataValue = normalize(el.getAttribute("data-value") || "");
@@ -1490,17 +1560,17 @@
       await sleep(TEXT_INTERACTION_DELAY_MS);
 
       const focused = document.activeElement;
-      if (focused && aliases.some((candidate) => valueMatchesCandidate(visibleText(focused), candidate))) {
-        focused.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
-        if (typeof focused.click === "function") focused.click();
+      if (popupRoot?.contains(focused) && focused.matches("lyte-drop-item,[role='option'],[role='menuitem']") &&
+          isFieldAction(focused) && aliases.some((candidate) => valueMatchesCandidate(visibleText(focused), candidate))) {
+        focused.click();
         await sleep(DROPDOWN_POST_SELECT_DELAY_MS);
         if (verifyDropdownSelection(control, value, popupRoot, label)) return true;
       }
 
-      const highlighted = (popupRoot || document).querySelector(
+      const highlighted = popupRoot?.querySelector(
         "lyte-drop-item[data-selected='true'], [class*='highlighted' i][role='option'], [aria-selected='true']"
       );
-      if (highlighted && aliases.some((candidate) => valueMatchesCandidate(visibleText(highlighted), candidate))) {
+      if (isFieldAction(highlighted) && aliases.some((candidate) => valueMatchesCandidate(visibleText(highlighted), candidate))) {
         highlighted.click();
         await sleep(DROPDOWN_POST_SELECT_DELAY_MS);
         if (verifyDropdownSelection(control, value, popupRoot, label)) return true;
@@ -1534,12 +1604,107 @@
     return `dropdown option not found (aliases: ${aliases}${options ? `; options: ${options}` : ""})`;
   }
 
+  const OPTION_POPUP = "lyte-drop-box,[role='listbox'],[role='menu'],[data-test-id*='lookup' i][data-test-id*='result' i]";
+  const PICKABLE_OPTION = "lyte-drop-item,[role='option'],[role='menuitem'],.lyteDropdownItem,[data-value],li[class*='option' i]";
+
+  function exactDropdownValue(control) {
+    if (!control) return '';
+    const option = control.selectedOptions?.[0];
+    return String(option?.textContent || control.getAttribute("aria-valuetext") || control.value ||
+      control.getAttribute("data-value") || visibleText(control)).trim();
+  }
+
+  function isBlankIntakeField(label) {
+    const control = resolveDefinitionControl(label);
+    if (!control) return false;
+    const value = normalize(exactDropdownValue(control));
+    const placeholder = normalize(control.getAttribute("placeholder"));
+    const isEmpty = text => !text || text === normalize(label) || (placeholder && text === placeholder) ||
+      /^(?:-?none-?|select(?: an option)?|choose|--?)$/i.test(text);
+    if (!isEmpty(value)) return false;
+    // A custom picklist may display a selected value next to an empty search input.
+    const choices = label === "Channel" ? /\b(?:email|web|chat|phone)\b/i : /\b(?:amti|sandz|client)\b/i;
+    const row = control.closest('[data-id="channel"],[data-id="ticket_source"],[data-id="cf_ticket_source"],[data-test-id="channel"],[data-test-id="cf_ticket_source"]');
+    return !row || !choices.test(visibleText(row).replace(new RegExp(label, 'i'), ''));
+  }
+
+  async function selectExactDropdown(control, value, label, contactEmail="") {
+    if (!isFieldAction(control)) return { ok: false, reason: "field control unavailable" };
+    const lookup = label === "Account Name" || label === "Contact Name";
+    const matches = text => fieldValueAliases(label, value).some(candidate => normalize(text) === normalize(candidate));
+    const linkedEmailMatches = () => !contactEmail ||
+      normalize(resolveDefinitionControl("Email")?.value) === normalize(contactEmail);
+    if ((!lookup || control.readOnly) && matches(exactDropdownValue(control)) && linkedEmailMatches()) return { ok: true };
+    if (control.tagName === "SELECT") {
+      const options = Array.from(control.options).filter(option => !option.disabled && matches(option.textContent) &&
+        (!contactEmail || normalize(option.getAttribute("data-email")) === normalize(contactEmail)));
+      if (options.length !== 1) return { ok: false, reason: "exact option unavailable or ambiguous" };
+      setNativeValue(control, options[0].value);
+      dispatchInput(control);
+      return { ok: matches(exactDropdownValue(resolveDefinitionControl(label) || control)) && linkedEmailMatches(), reason: "value did not persist" };
+    }
+
+    const visiblePopups = () => Array.from(document.querySelectorAll(OPTION_POPUP)).filter(isVisible);
+    const before = new Set(visiblePopups());
+    const activePopup = () => {
+      const ids = (control.getAttribute("aria-controls") || control.getAttribute("aria-owns") || "").split(/\s+/);
+      const owned = ids.map(id => document.getElementById(id)).find(isVisible);
+      if (owned) return owned;
+      const appeared = visiblePopups().filter(item => !before.has(item));
+      return appeared.length === 1 ? appeared[0] : null;
+    };
+    control.scrollIntoView({ block:"center", inline:"nearest" });
+    fireMouseEvents(control);
+    control.focus();
+    await sleep(DROPDOWN_OPEN_DELAY_MS);
+    let popup = activePopup();
+    const search = findPopupSearchInput(popup, control) ||
+      (lookup && control.matches('input:not([readonly]):not([disabled])') ? control : null);
+    const previous = search?.value;
+    const query = contactEmail || value;
+    let selected = false;
+    try {
+      if (search && isFieldAction(search)) {
+        search.focus();
+        setNativeValue(search, query);
+        fireInputEvents(search);
+        await sleep(DROPDOWN_SEARCH_DELAY_MS);
+        popup = activePopup() || popup;
+      }
+      if (!popup || !isVisible(popup)) return { ok: false, reason: "field popup unavailable" };
+      const exactMatch = el => {
+        if (!contactEmail) return matches(visibleText(el));
+        const labels = [
+          ...visibleText(el).split(/\r?\n/),
+          ...Array.from(el.querySelectorAll("span,small")).filter(isVisible).map(visibleText)
+        ];
+        return labels.some(matches) && labels.some(text => normalize(text) === normalize(contactEmail));
+      };
+      const options = Array.from(popup.querySelectorAll(PICKABLE_OPTION))
+        .filter(el => isFieldAction(el) && el.getAttribute("aria-disabled") !== "true" && exactMatch(el));
+      const rows = options.filter(option => !options.some(other => other !== option && other.contains(option)));
+      if (rows.length !== 1) return { ok: false, reason: "exact option unavailable or ambiguous" };
+      rows[0].click();
+      await sleep(DROPDOWN_POST_SELECT_DELAY_MS);
+      const current = resolveDefinitionControl(label);
+      selected = !!current && (matches(exactDropdownValue(current)) || (contactEmail && value === contactEmail)) && linkedEmailMatches() &&
+        (!isVisible(popup) || rows[0].getAttribute("aria-selected") === "true" || rows[0].getAttribute("data-selected") === "true");
+      return { ok: selected, reason: "selection could not be verified" };
+    } finally {
+      if (!selected && search?.isConnected && search.value === query) {
+        setNativeValue(search, previous || "");
+        fireInputEvents(search);
+      }
+      if (!selected && isVisible(popup)) control.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
+    }
+  }
+
   async function setDropdownLike(control, value, options) {
     if (!control || !String(value || "").trim()) return { ok: false, reason: "empty" };
     const strictMode = !!(options && options.strictMode);
     const label = options && options.label;
     const trigger = extractInteractiveControl(control) || control;
-    if (!isValidResolvedControl(label, trigger)) {
+    if (!isFieldAction(trigger) || !isValidResolvedControl(label, trigger)) {
       return { ok: false, reason: "resolved control rejected" };
     }
     if (label === "Support Level" || label === "Support Agent") {
@@ -1612,29 +1777,6 @@
     return extractInteractiveControl(lastControl) || lastControl;
   }
 
-  function detectZohoLoggedInSupportAgent() {
-    const selectors = [
-      '[data-zsqa="user-name"]',
-      '[data-test-id*="user-name" i]',
-      '[data-test-id*="profile-name" i]',
-      '[class*="user-name" i]',
-      '[class*="profile-name" i]',
-      '[class*="account-name" i]',
-      '[aria-label*="signed in" i]',
-      '[title*="@" i]'
-    ];
-
-    for (const selector of selectors) {
-      const match = Array.from(document.querySelectorAll(selector))
-        .filter((el) => !el.closest(`#${PANEL_ID}`))
-        .map((el) => normalizeHumanName(visibleText(el) || el.getAttribute("title") || el.getAttribute("aria-label") || ""))
-        .find((text) => text && text.split(" ").length >= 2 && !/@/.test(text));
-      if (match) return match;
-    }
-
-    return "";
-  }
-
   function getFieldValue(payload, label) {
     if (!payload || !payload.fields) return "";
     // Only Managed Services needs a device serial. The standard SANDZ
@@ -1643,7 +1785,7 @@
     if (label === DESCRIPTION_RETRY_LABEL) {
       return String(payload.source === "Managed Services Ticket Workspace"
         ? (payload.fields[DESCRIPTION_RETRY_LABEL] || "")
-        : (payload.fields[DESCRIPTION_FALLBACK_LABEL] || payload.fields[DESCRIPTION_RETRY_LABEL] || "")).trim();
+        : (payload.fields[DESCRIPTION_RETRY_LABEL] || payload.fields[DESCRIPTION_FALLBACK_LABEL] || "")).trim();
     }
     if (label === "Support Level") {
       const value = String(payload.fields[label] || "").trim();
@@ -1651,12 +1793,12 @@
     }
     if (label === "Support Agent") {
       const value = normalizeHumanName(payload.fields[label] || "");
-      return value || (payload.source === "Managed Services Ticket Workspace" ? "" : detectZohoLoggedInSupportAgent());
+      return value;
     }
     return String(payload.fields[label] || "").trim();
   }
 
-  async function fillLabel(label, value) {
+  async function fillLabel(label, value, isManaged=false, contactEmail="") {
     // Second safety gate: even a future caller that bypasses FILL_ORDER cannot
     // change existing ticket account/contact identity from an Edit Ticket page.
     if (currentTicketMode() === "edit" && PRESERVE_ON_EDIT.has(label)) {
@@ -1667,17 +1809,19 @@
 
     const kind = FIELD_DEFINITIONS[label] && FIELD_DEFINITIONS[label].kind;
     const shouldText = kind === "text" || kind === "richtext" || TEXT_FIELD_LABELS.has(label);
-    const shouldDropdown = kind === "dropdown" || DROPDOWN_FIELD_LABELS.has(label);
+    const exactDropdown = !isManaged && SANDZ_EXACT_DROPDOWNS.has(label);
+    const shouldDropdown = exactDropdown || kind === "dropdown" || DROPDOWN_FIELD_LABELS.has(label);
+    const exactText = MANAGED_TEXT_LABELS.has(label) || (!isManaged && SANDZ_CONTACT_FIELDS.has(label) && !exactDropdown);
     const retryPolicy = getRetryPolicy(label, kind);
     let lastDropdownReason = "";
     let control = null;
 
     for (let attempt = 1; attempt <= retryPolicy.attempts; attempt += 1) {
-      control = control && isVisible(control) ? control : findControl(label);
+      control = control && isVisible(control) ? control : (exactText ? findManagedTextControl(label) : findControl(label));
       if (!control && shouldDropdown) {
         control = await waitForInteractiveControl(label, Math.min(2, retryPolicy.attempts), retryPolicy.delayMs);
       }
-      if (control && !isValidResolvedControl(label, control)) {
+      if (control && !exactText && !isValidResolvedControl(label, control)) {
         panel(`Rejected candidate for ${label}: matched protected or unrelated field context.`, "error");
         control = null;
       }
@@ -1690,6 +1834,22 @@
           panel(`Failed to resolve ${label}: no usable control found after ${retryPolicy.attempts} attempt(s).`, "error");
         }
         return { ok: false, reason: "field not found" };
+      }
+
+      if (exactDropdown) return selectExactDropdown(control, cleanValue, label, contactEmail);
+
+      if (exactText) {
+        const fieldValue = control.tagName === "INPUT" ? cleanValue.replace(/\s*\n\s*/g, " ") : cleanValue;
+        if (SANDZ_CONTACT_FIELDS.has(label) && String(control.value || "").trim() && control.value.trim() !== fieldValue) {
+          return { ok: false, reason: "current linked contact value differs" };
+        }
+        await setTextLike(control, fieldValue);
+        await sleep(TEXT_POST_FILL_DELAY_MS);
+        const current = findManagedTextControl(label);
+        if (current && String(current.value ?? current.innerText).trim() === fieldValue) return { ok: true };
+        control = null;
+        if (attempt < retryPolicy.attempts) await sleep(retryPolicy.delayMs);
+        continue;
       }
 
       if (kind === "richtext") {
@@ -1742,6 +1902,7 @@
       }
     }
 
+    if (exactText) return { ok: false, reason: "value did not persist" };
     if (shouldDropdown || kind === "dropdown") {
       return { ok: false, reason: lastDropdownReason || "dropdown option not found" };
     }
@@ -1904,32 +2065,49 @@
       let filled = 0;
       let failed = 0;
       let deferredDescription = false;
-      let supportAgentStageReached = false;
+      let linkedAccount = false;
+      let linkedContact = false;
+      if (!isManaged) {
+        const review = (payload.reviewFields || []).filter(label => !editing || label !== "Account Name");
+        if (review.length) panel("Review in Zoho: "+review.join(", "), "info");
+        if (payload.accountMappingWarning) panel(payload.accountMappingWarning, "error");
+      }
 
-      for (const label of FILL_ORDER) {
+      // Apply these text values after account and classification changes have settled.
+      const fillOrder = isManaged ? [...FILL_ORDER.filter(label => !MANAGED_TEXT_LABELS.has(label)), ...MANAGED_TEXT_LABELS] : FILL_ORDER;
+      for (const label of fillOrder) {
         if (editing && !validateEditTab(payload).ok) {
           panel("The edit ticket changed during autofill. Stopped immediately.","error");
           setPanelStatus("Ticket changed; autofill stopped.","error");
           return;
         }
-        if (editing && (PRESERVE_ON_EDIT.has(label) ||
-            ["Status", "Support Level", "Channel", "Ticket Source", "Assigned Engineer", "Layout"].includes(label) ||
+        if (editing && (PRESERVE_ON_EDIT.has(label) || SANDZ_CONTACT_FIELDS.has(label) ||
+            ["Status", "Ticket Owner", "Assigned Engineer", "Layout"].includes(label) ||
+            (label === "Support Level" && (isManaged || !payload.__mauEdit.supportLevelOverride)) ||
+            (["Channel", "Ticket Source"].includes(label) &&
+              (isManaged || (!payload.__mauEdit.overwriteIntake && !isBlankIntakeField(label)))) ||
             (label === "Support Agent" && !payload.__mauEdit.updateSupportAgent) ||
             (!payload.__mauEdit.replaceIdentity && ["Customer Company Name", "Subject", "Description", "Issue Description"].includes(label)))) {
           continue;
         }
-        if (SKIP_AUTOFILL_LABELS.has(label) && !(isManaged && ["Account Name", "Contact Name", "Phone", "Mobile Number"].includes(label))) {
+        if (SKIP_AUTOFILL_LABELS.has(label) &&
+            !(isManaged ? ["Account Name", "Contact Name", "Phone", "Mobile Number"].includes(label) : !editing && SANDZ_NEW_FIELDS.has(label))) {
           continue;
         }
 
-        if (label === "Support Agent") {
-          supportAgentStageReached = true;
+        let value = editing && label === "Support Level" ? payload.__mauEdit.supportLevelOverride : getFieldValue(payload, label);
+        if (!isManaged && label === "Contact Name" && !value) value = getFieldValue(payload, "Email");
+        if (!String(value || "").trim()) continue;
+        if (!isManaged && SANDZ_CONTACT_FIELDS.has(label) && (!linkedAccount || (label !== "Contact Name" && !linkedContact))) {
+          failed += 1;
+          panel("Review "+label+" after confirming the linked account and contact.", "info");
+          continue;
         }
 
-        const value = getFieldValue(payload, label);
-        if (!String(value || "").trim()) continue;
-
-        const result = await fillLabel(label, value);
+        const contactEmail = !isManaged && label === "Contact Name" ? getFieldValue(payload, "Email") : "";
+        const result = await fillLabel(label, value, isManaged, contactEmail);
+        if (label === "Account Name") linkedAccount = !!result.ok;
+        if (label === "Contact Name") linkedContact = !!result.ok;
         // Recheck after each Zoho interaction. A dropdown must never leak
         // Solutions = MS into the SANDZ Serial Number field.
         if (!isManaged) await enforceSandzSerial(editing, existingSandzSerial);
@@ -1961,7 +2139,8 @@
 
       if (!isManaged) await enforceSandzSerial(editing, existingSandzSerial);
       if (editing) {
-        panel("Existing Account Name, Contact Name, Email, Serial Number and ownership fields were preserved.", "info");
+        panel(isManaged ? "Existing Account Name, Contact Name, Email and ownership fields were preserved." :
+          "Existing Account Name, Contact Name, Email, Serial Number and ownership fields were preserved.", "info");
       }
 
       const totalElapsedMs = Date.now() - autofillStartedAt;

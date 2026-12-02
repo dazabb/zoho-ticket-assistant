@@ -34,6 +34,7 @@
     ["priority", /^\s*Priority\s*:\s*(.*)$/i],
     ["channel", /^\s*Channel\s*:\s*(.*)$/i],
     ["ticketSource", /^\s*Ticket\s+Source\s*:\s*(.*)$/i],
+    ["layout", /^\s*Layout\s*:\s*(.*)$/i],
     ["seHandles", /^\s*SE(?:'|’)?s\s+that\s+can\s+handle\s+this\s+ticket\s*:\s*(.*)$/i],
     ["pmSd", /^\s*PM\s*\/\s*SD\s+of\s+this\s+account\s*:\s*(.*)$/i],
     ["viberComment", /^\s*Viber\s+Details\s*\/\s*Zoho\s+Comment\s+on\s+Ticket\s+for\s+initial\s+troubleshooting\s*:\s*(.*)$/i],
@@ -880,9 +881,10 @@
   }
 
   function inferSubject(text, fields) {
-    if (fields.subject) return window.MAUSandzTicketRules
-      ? window.MAUSandzTicketRules.normalizeSubject(fields.subject, text)
-      : String(fields.subject || "").trim().replace(/\s+Ticket\s+No\.\s*#?\d+\s*$/i, "").replace(/\.$/, "");
+    const selected = fields.subject || String(text).match(/^([^\r\n]{8,250})\r?\n(?:[ \t]*\r?\n)*[ \t]*Reply All[ \t]*$/im)?.[1];
+    if (selected) return window.MAUSandzTicketRules
+      ? window.MAUSandzTicketRules.normalizeSubject(selected, text)
+      : selected.trim().replace(/\s+Ticket\s+No\.\s*#?\d+\s*$/i, "").replace(/\.$/, "");
     const lines = String(text || "")
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -901,8 +903,16 @@
     return (match ? match[1] : withoutPeriod).trim();
   }
 
-  function buildZohoPayload(workspaceText) {
+  function buildZohoPayload(workspaceText, customerLock) {
     const fields = parseWorkspace(workspaceText);
+    const intake = window.MAUSandzTicketIntake;
+    if (intake && /\bTicket Properties\b/i.test(workspaceText)) {
+      const properties = {
+        customerCompanyName: "Customer Company Name", ticketCategory: "Ticket Category", issueCategory: "Issue Category",
+        issueSubCategory: "Issue Sub-Category", severityLevel: "Severity Level", priority: "Priority", supportLevel: "Support Level"
+      };
+      for (const [key, label] of Object.entries(properties)) fields[key] ||= intake.readProperty(workspaceText, label);
+    }
     const sandzDecision = window.MAUSandzTicketRules ? window.MAUSandzTicketRules.getDecision(workspaceText) : null;
     const isRackwareDrIncident = Boolean(sandzDecision && sandzDecision.drIncident);
     const profileSupportAgent = typeof window.getActiveSupportAgent === "function"
@@ -910,8 +920,8 @@
       : "";
     const subject = inferSubject(workspaceText, fields);
     const description = firstNonEmpty(
-      extractDescriptionFromSubject(subject),
       fields.description,
+      extractDescriptionFromSubject(subject),
       fields.issueDescription
     );
     const iaasHealthCheck = isIaasHealthCheck(fields, workspaceText, description);
@@ -1004,6 +1014,9 @@
     if (window.MAUSandzTicketRules) {
       window.MAUSandzTicketRules.correctZohoPayload(result, workspaceText);
     }
+    if (customerLock?.key && window.MAUCustomerSafety) {
+      window.MAUCustomerSafety.enforcePayload(result, customerLock.key, workspaceText);
+    }
     if (window.MAURequestSafety) window.MAURequestSafety.fixPayload(result, workspaceText);
     if (window.MAUBackupSubcategories) window.MAUBackupSubcategories.correctPayload(result, workspaceText);
     if (window.MAUZohoMap) window.MAUZohoMap.correctPayload(result, workspaceText);
@@ -1012,6 +1025,27 @@
     result.fields["Serial Number"] = "";
     // The pictured MAU profile is the Support Agent, not a guessed AI field or previous ticket agent.
     if (profileSupportAgent) result.fields["Support Agent"] = profileSupportAgent;
+    if (intake) {
+      const evidence = intake.read(workspaceText);
+      const account = result.accountMappingWarning ? { value: '', candidates: [] } :
+        intake.resolveAccount(result.fields["Customer Company Name"], evidence["Account Name"], result.fields["Account Name"]);
+      Object.assign(result.fields, {
+        "Account Name": account.value,
+        "Contact Name": evidence["Contact Name"],
+        "Email": evidence.Email,
+        "Phone": evidence.Phone,
+        "Mobile Number": evidence["Mobile Number"],
+        "Status": "Open",
+        "Channel": evidence.Channel,
+        "Ticket Source": evidence["Ticket Source"],
+        "Support Level": intake.supportLevel(fields.supportLevel) || "Level 1.5",
+        "Issue Description": firstNonEmpty(fields.issueDescription, evidence["Issue Description"], description),
+        "Layout": fields.layout || ""
+      });
+      result.accountChoices = account.candidates;
+      result.accountMappingWarning ||= account.warning;
+      result.reviewFields = ["Account Name", "Channel", "Ticket Source"].filter(label => !result.fields[label]);
+    }
     return result;
   }
 
@@ -1050,7 +1084,11 @@
     return `${targetUrl}${separator}${HASH_KEY}=${encoded}`;
   }
 
-  function sendExtensionBridgeRequest(action, data) {
+  async function sendExtensionBridgeRequest(action, data) {
+    const guide = window.MAUZohoExtensionGuide;
+    if (!guide) throw new Error("Refresh MAU Operation Desk to check your extension.");
+    await guide.requireReady();
+
     return new Promise((resolve, reject) => {
       const requestId = `zta-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const timeoutId = window.setTimeout(() => {
@@ -1086,7 +1124,8 @@
   // Edit tabs are never selected automatically: a different customer's ticket may be open.
   function chooseTicketDestination(openEditTabs, payload) {
     return new Promise(resolve => {
-      if (!openEditTabs.length) { resolve({mode:"new"}); return; }
+      const accountChoices = payload.accountChoices || [];
+      if (!openEditTabs.length && !accountChoices.length && !payload.reviewFields?.length) { resolve({mode:"new"}); return; }
       const overlay = document.createElement("div");
       overlay.className = "zoho-destination-overlay";
       overlay.setAttribute("role", "presentation");
@@ -1123,7 +1162,7 @@
         choices.append(label);
         return radio;
       };
-      addChoice("new", "Create a new Zoho ticket", "Recommended unless you intend to update an existing ticket", true);
+      addChoice("new", "Fill a new Zoho form", "Open the form for review", true);
       openEditTabs.forEach((tab, index) => addChoice(`edit:${index}`, `Edit existing ticket (ID ${tab.ticketId})`, tab.title));
       const verifyLabel = document.createElement("label");
       verifyLabel.className = "zoho-destination-check";
@@ -1135,9 +1174,38 @@
       const replace = document.createElement("input");
       replace.type = "checkbox";
       replaceLabel.append(replace, document.createTextNode(" Also replace the existing subject, description and company name"));
+      const intake = window.MAUSandzTicketIntake;
+      const review = document.createElement("div");
+      function selectField(container, name, values, initial, placeholder) {
+        const label = document.createElement("label");
+        label.className = "zoho-destination-check";
+        const select = document.createElement("select");
+        for (const value of ["", ...values]) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value || placeholder;
+          select.append(option);
+        }
+        select.value = initial || "";
+        label.append(document.createTextNode(name+" "), select);
+        container.append(label);
+        return select;
+      }
+      const account = accountChoices.length ? selectField(review, "Account Name", accountChoices, "", "Choose in Zoho") : null;
+      const channel = intake && selectField(review, "Channel", intake.channels, payload.fields.Channel, "Choose in Zoho");
+      const source = intake && selectField(review, "Ticket Source", intake.sources, payload.fields["Ticket Source"], "Choose in Zoho");
+      const editReview = document.createElement("div");
+      const level = intake && selectField(editReview, "Support Level", intake.levels, "", "Keep existing");
+      const overwrite = document.createElement("input");
+      overwrite.type = "checkbox";
+      const overwriteLabel = document.createElement("label");
+      overwriteLabel.className = "zoho-destination-check";
+      overwriteLabel.append(overwrite, document.createTextNode(" Replace populated Channel and Ticket Source values with the choices above"));
+      editReview.append(overwriteLabel);
       const note = document.createElement("p");
       note.className = "zoho-destination-warning";
-      note.textContent = "Edit mode preserves subject, description, ticket status, channel, ownership and serial number unless you explicitly choose otherwise. MAU never clicks Save or Submit.";
+      note.textContent = payload.accountMappingWarning || "";
+      note.hidden = !note.textContent;
       const buttons = document.createElement("div");
       buttons.className = "zoho-destination-buttons";
       const cancel = document.createElement("button");
@@ -1149,9 +1217,9 @@
         const editing = current !== "new";
         verifyLabel.hidden = !editing;
         replaceLabel.hidden = !editing;
-        note.hidden = !editing;
+        editReview.hidden = !editing;
         confirm.disabled = editing && !verify.checked;
-        confirm.textContent = editing ? "Fill selected Edit Ticket" : "Open new ticket";
+        confirm.textContent = editing ? "Fill selected edit form" : "Fill new form";
       };
       const finish = value => { document.removeEventListener("keydown", escape); overlay.remove(); resolve(value); };
       const escape = event => { if (event.key === "Escape") { event.preventDefault(); finish(null); } };
@@ -1161,15 +1229,23 @@
       cancel.addEventListener("click", () => finish(null));
       confirm.addEventListener("click", () => {
         const selected = choices.querySelector('input[name="mau-zoho-destination"]:checked')?.value || "new";
-        if (selected === "new") { finish({mode:"new"}); return; }
+        const applyChoices = () => {
+          if (account) payload.fields["Account Name"] = account.value;
+          if (channel) payload.fields.Channel = channel.value;
+          if (source) payload.fields["Ticket Source"] = source.value;
+          payload.reviewFields = (payload.reviewFields || []).filter(label => !payload.fields[label]);
+        };
+        if (selected === "new") { applyChoices(); finish({mode:"new"}); return; }
         if (!verify.checked) return;
         const index = Number(selected.split(":")[1]);
         const tab = openEditTabs[index];
         if (!tab) { finish(null); return; }
-        finish({mode:"edit",editTabId:tab.tabId,editTicketId:tab.ticketId,confirmedEdit:true,replaceIdentity:replace.checked,updateSupportAgent:true});
+        applyChoices();
+        finish({mode:"edit",editTabId:tab.tabId,editTicketId:tab.ticketId,confirmedEdit:true,
+          replaceIdentity:replace.checked,updateSupportAgent:true,overwriteIntake:overwrite.checked,supportLevelOverride:level?.value || ""});
       });
       buttons.append(cancel,confirm);
-      dialog.append(title, description, from, choices, verifyLabel,replaceLabel,note,buttons);
+      dialog.append(title, description, from, choices, verifyLabel,replaceLabel,review,editReview,note,buttons);
       overlay.append(dialog);
       document.body.append(overlay);
       update();
@@ -1184,27 +1260,13 @@
       return;
     }
 
-    const payload = buildZohoPayload(workspaceText);
-    const currentLock=window.MAUGetTicketCustomerLock?.();
-    if (currentLock?.key && window.MAUCustomerSafety) {
-      window.MAUCustomerSafety.enforcePayload(payload,currentLock.key,workspaceText);
-    }
-    // Final request/incident check happens AFTER account and platform mapping.
-    if (window.MAURequestSafety) window.MAURequestSafety.fixPayload(payload,workspaceText);
-    if (window.MAUBackupSubcategories) window.MAUBackupSubcategories.correctPayload(payload,workspaceText);
-    if (window.MAUZohoMap) window.MAUZohoMap.correctPayload(payload,workspaceText);
-    if (window.MAUTicketConsistency) window.MAUTicketConsistency.fixPayload(payload,workspaceText);
-    const guide = window.MAUZohoExtensionGuide;
-    if (!guide || !(await guide.check())) {
-      guide?.open();
-      return;
-    }
-
+    const payload = buildZohoPayload(workspaceText, window.MAUGetTicketCustomerLock?.());
     const targetUrl = localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_ZOHO_NEW_TICKET_URL;
     try {
       const listing = await sendExtensionBridgeRequest(ACTION_LIST_EDIT, {});
       if (!listing || listing.ok === false) throw new Error(listing?.error || "Could not check open Zoho tabs");
-      const destination = await chooseTicketDestination(listing.tabs || [], payload);
+      const sandzEdits = (listing.tabs || []).filter(tab => /\/sandz\/tickets\/edit\/\d+\/?$/i.test(tab.url || ''));
+      const destination = await chooseTicketDestination(sandzEdits, payload);
       if (!destination) return;
       const response = await sendExtensionBridgeRequest(ACTION_PREPARE_OR_FOCUS, {
         payload,
@@ -1214,7 +1276,7 @@
       if (!response || response.ok === false) throw new Error(response?.error || "Zoho extension did not accept the ticket");
       appendStatus(destination.mode === "edit"
         ? `Zoho Edit Ticket ${destination.editTicketId} selected. Review every changed field and click Save manually.`
-        : "Zoho is opening a new ticket. Review the filled fields and submit manually.");
+        : "Zoho is opening a new ticket form. Review the filled fields.");
     } catch (error) {
       appendStatus("Zoho autofill stopped: " + (error?.message || "Extension connection error"));
     }
@@ -1230,12 +1292,6 @@
     const MANAGED_URL="https://helpcenter.amti.com.ph/agent/amtiphilippines/managed-shared-service/tickets/new";
     const targetUrl=MANAGED_URL;
     const validNewUrl=true;
-    const guide=window.MAUZohoExtensionGuide;
-    if (!guide || !(await guide.check())) {guide?.open();throw new Error("Connect the MAU Zoho extension, then try again.");}
-    const version=String(guide.version||'');
-    if (!/^(?:[2-9]\.|1\.(?:[7-9]|[1-9][0-9])\.|1\.6\.(?:[2-9]|[1-9][0-9]+)$)/.test(version)) {
-      guide.open();throw new Error("Update the MAU Zoho extension to v1.6.2 for Managed Services autofill.");
-    }
     const listing=await sendExtensionBridgeRequest(ACTION_LIST_EDIT,{});
     if (!listing || listing.ok === false) throw new Error("Could not inspect open Zoho tabs.");
     const editTabs=(listing.tabs||[]).filter(tab =>
@@ -1251,14 +1307,17 @@
     if(ticketNumber && titleNumber && titleNumber!==ticketNumber)
       throw new Error('The open Managed Services edit tab is for a different ticket. Open Ticket #'+ticketNumber+' in Zoho and try again.');
     const destination=selected ? {mode:'edit',editTabId:selected.tabId,
-      editTicketId:selected.ticketId,autoManagedEdit:true,replaceIdentity:false,updateSupportAgent:true} : {mode:'new'};
+      editTicketId:selected.ticketId,autoManagedEdit:true,replaceIdentity:true,updateSupportAgent:true} : {mode:'new'};
     // If several edit tabs are open and none is clearly active, avoid a wrong-ticket update.
     if(editTabs.length>1 && !selected) throw new Error('Open the Managed Services ticket you want to edit, then try Create Ticket again.');
     if (destination.mode === "new" && !validNewUrl) {
       throw new Error("Enter the correct Zoho New Ticket page address.");
     }
+    const fields={...payload.fields};
+    // Keep the existing ticket conversation body when filling Managed Services issue details.
+    if(destination.mode==='edit') delete fields.Description;
     const response=await sendExtensionBridgeRequest(ACTION_PREPARE_OR_FOCUS,{
-      payload,targetUrl:validNewUrl?targetUrl:undefined,...destination
+      payload:{...payload,fields},targetUrl,...destination
     });
     if (!response || response.ok===false) throw new Error(response?.error||"Zoho extension did not accept the ticket.");
     return {mode:destination.mode,editTicketId:destination.editTicketId||null};
@@ -1267,7 +1326,7 @@
   function installButton() {
     const btn = $("createZohoTicketBtn");
     if (!btn) return;
-    btn.textContent = "Create Ticket";
+    btn.textContent = "Fill Zoho Form";
     btn.title = "Open a new Zoho ticket or select an existing Edit Ticket tab";
     btn.addEventListener("click", openZohoTicket);
   }
