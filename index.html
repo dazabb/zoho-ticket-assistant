@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="library/refresh.css">
   <link rel="stylesheet" href="library/account-reference.css">
   <link rel="stylesheet" href="library/output-improvements.css">
-  <link rel="stylesheet" href="library/workspace-ui.css?v=workspace-1">
+  <link rel="stylesheet" href="library/workspace-ui.css?v=workspace-2">
 </head>
 <body>
   <div class="modal-overlay profile-overlay" id="profileOverlay">
@@ -79,7 +79,7 @@
   <div id="container">
     <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
       <div class="sidebar-top">
-        <div class="side-identity"><div class="side-identity-mark" aria-hidden="true">M</div><strong>MAU Operation Desk</strong></div>
+        <div class="side-identity"><img class="desk-logo" src="images/op-desk-logo.png" alt="OP DESK" width="168" height="56"></div>
         
       </div>
       <div class="side-section">Workspace</div>
@@ -95,7 +95,7 @@
           <div class="desk-history-heading"><h2 id="deskHistoryTitle">Saved chats</h2><button type="button" id="newChatSessionBtn" class="desk-button">New chat</button></div>
           <input type="search" id="chatHistorySearch" aria-label="Search saved chats" placeholder="Search chats">
           <div id="savedChatList" class="desk-history-list" aria-label="Saved chat sessions"></div>
-          <div class="desk-history-actions">
+          <div class="desk-history-actions" id="deskHistoryActions" hidden>
             <button type="button" id="renameChatSessionBtn">Rename</button>
             <button type="button" id="copyChatSessionBtn">Copy chat</button>
             <button type="button" id="deleteChatSessionBtn">Delete</button>
@@ -180,7 +180,7 @@
               <div class="composer-attachment-heading"><span>Attached images <span id="attachmentCount"></span></span><button type="button" id="clearAttachmentsBtn">Remove all</button></div>
               <div id="attachmentTray" class="composer-image-list" aria-label="Attached screenshots"></div>
             </div>
-            <textarea id="chat-input" class="chat-input" placeholder="Message or paste a screenshot..."></textarea>
+            <textarea id="chat-input" class="chat-input" placeholder="Ask a question or paste a ticket…"></textarea>
             <div class="composer-controls"><button type="button" id="attachImageBtn" class="composer-attach-button" title="Attach screenshot" aria-label="Attach screenshot">＋ <span>Image</span></button><span class="composer-hint">Paste, drag, or attach a screenshot</span><button id="send-button" type="button" class="send-button" aria-label="Send message">Send</button></div>
           </div>
       </div>
@@ -270,7 +270,7 @@
   <div id="snackbar"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jsdiff/5.1.0/diff.min.js"></script>
-  <script src="library/zoho_desk_documentation.js"></script>
+  <script src="library/zoho_desk_documentation.js?v=workspace-2"></script>
   <script src="library/user-gemini.js"></script>
   <script src="library/account-history.js"></script>
   <script src="library/sandz-account-reference.js"></script>
@@ -284,10 +284,10 @@
   <script src="library/ticket-consistency.js"></script>
   <script src="library/ticket-companions.js"></script>
   <script src="library/workspace-draft.js?v=workspace-1"></script>
-  <script src="library/init.js?v=workspace-1"></script>
+  <script src="library/init.js?v=workspace-2"></script>
   <script src="library/mau-extension-version.js"></script>
   <script src="library/zoho-extension-setup.js?v=1.6.11-setup.1"></script>
-  <script src="library/zoho-ui-autofill.js?v=workspace-1"></script>
+  <script src="library/zoho-ui-autofill.js?v=workspace-2"></script>
   <script src="library/navigation.js?v=workspace-1"></script>
   <script src="library/account-reference.js"></script>
   <script>

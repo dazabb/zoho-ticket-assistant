@@ -38,9 +38,10 @@ body.theme-dark {
 
 .app-sidebar { background: var(--desk-rail); color: var(--desk-rail-text); border-color: var(--desk-rail-line); padding: 18px 12px 12px; overflow-y: auto; }
 .sidebar-top { margin-bottom: 10px; }
-.side-identity, .side-identity strong, .side-link, .side-user-card, .side-user-card strong { color: var(--desk-rail-text); }
-.side-identity-mark { background: #80d6ca; color: #133c3d; border-radius: 9px; width: 34px; height: 34px; flex-basis: 34px; }
-.side-identity strong { font-size: 15px; line-height: 1.2; letter-spacing: 0; }
+.side-identity, .side-link, .side-user-card, .side-user-card strong { color: var(--desk-rail-text); }
+.side-identity { padding: 0; }
+.desk-logo { display: block; object-fit: contain; width: min(100%, 178px); height: auto; background: #f3f8fa; border-radius: 8px; padding: 5px 8px; }
+.side-user-card { background: var(--desk-rail); border: 1px solid var(--desk-rail-line); }
 .side-section, .side-user-card small { color: var(--desk-rail-muted); }
 .side-section { margin: 9px 8px 2px; }
 .side-link { min-height: 35px; padding: 0 9px; gap: 8px; font-size: 13px; border-radius: 7px; }
@@ -89,19 +90,26 @@ body.theme-dark {
 .desk-history-actions button { border: 1px solid var(--mau-border); border-radius: 5px; background: transparent; padding: 5px 7px; color: inherit; font-size: 11px; cursor: pointer; }
 .desk-history-slot .desk-history-actions button { border-color: var(--desk-rail-line); }
 .desk-history-actions button:disabled { opacity: .5; cursor: default; }
+.desk-chat-row .desk-history-actions { padding: 4px 5px; }
 .desk-history-trigger { display: none; }
 .desk-history-drawer { color: var(--mau-text); background: var(--mau-surface); border: 0; width: min(340px,92vw); height: 100dvh; max-height: 100dvh; margin: 0; padding: 16px; }
 .desk-history-drawer[open] { display: flex; flex-direction: column; gap: 14px; }
 .desk-history-drawer > button { align-self: flex-end; }
 #deskHistoryDrawerSlot { display: flex; flex: 1; min-height: 0; }
 
-.desk-message-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--mau-secondary-text); font-size: 12px; padding-block-end: 4px; }
-.desk-message-tools button { background: transparent; min-height: 26px; padding: 3px 8px; }
-.desk-message-tools > span:first-child { font-weight: 650; }
-.desk-edited { font-size: 11px; }
+.chat-messages .message { flex-direction: column; gap: 3px; }
+.desk-message-tools { display: flex; align-items: center; gap: 4px; color: var(--mau-secondary-text); }
+.desk-message-tools button { display: grid; place-items: center; width: 28px; min-height: 28px; padding: 5px; background: transparent; border-color: transparent; color: inherit; }
+.desk-message-tools button:hover { background: var(--mau-hover); }
+.desk-message-tools svg { width: 16px; height: 16px; }
+.desk-edited { font-size: 11px; margin-inline-end: 2px; }
+.desk-message-tools, .desk-chat-row .desk-history-actions { opacity: 0; pointer-events: none; }
+.message:is(:hover,:focus-within,.desk-show-actions) .desk-message-tools,
+.desk-chat-row:is(:hover,:focus-within,.desk-show-actions) .desk-history-actions { opacity: 1; pointer-events: auto; }
 .chat-messages .message.user { align-items: flex-end; }
 .chat-messages .message { overflow-wrap: anywhere; }
-.is-editing-message > .message-bubble { display: none; }
+.is-editing-message > :is(.message-bubble,.desk-message-tools) { display: none; }
+.chat-messages .message.desk-system-message .message-bubble { color: var(--mau-secondary-text); font-size: 12px; }
 .desk-message-editor { width: min(100%, 760px); display: grid; gap: 8px; }
 .desk-message-editor textarea { min-height: 140px; resize: vertical; border: 1px solid var(--mau-border); background: var(--mau-surface); color: var(--mau-text); border-radius: 6px; padding: 10px; }
 .desk-message-editor > div { display: flex; justify-content: end; gap: 8px; }
@@ -161,6 +169,7 @@ body.theme-dark {
 @media (max-width: 680px) {
   :root { --mau-side: 0px; }
   .app-sidebar { padding: 6px 8px; overflow-x: auto; }
+  .desk-logo { width: 100px; padding: 3px; border-radius: 5px; }
   .side-link { min-height: 34px; }
   #toolbar { padding-inline: 8px; height: auto; min-height: 52px; }
   #toolbar .toolbar-more { display: block; }

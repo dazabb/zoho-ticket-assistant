@@ -177,6 +177,7 @@ function savedChatsHarness(backing, profileId) {
   });
   const chat = {
     ...basic(), innerHTML:'',
+    querySelector() { return null; },
     querySelectorAll() { return []; },
     cloneNode() { return { innerHTML:this.innerHTML, querySelectorAll:() => [] }; }
   };
@@ -198,7 +199,11 @@ function savedChatsHarness(backing, profileId) {
     navigator:{clipboard:{writeText:async value => clipboard.push(value)}} });
   const hook = '  window.MAUClassificationCatalog =';
   vm.runInContext(read('library/init.js').replace(hook,
-    '  globalThis.historyTest={state,initializeChatSessions,persistChatMessages,selectOutputMode,finishMessageEdit,messageText,copyResponseValue,STORAGE_KEYS};\n'+hook),context);
+    '  globalThis.historyTest={state,initializeChatSessions,persistChatMessages,selectOutputMode,finishMessageEdit,messageText,copyResponseValue,detectInteractionMode,buildPrompt,normalizeAssistantOutput,STORAGE_KEYS,\n'+
+    '    async runChat(text,generate){const messages=[]; ensureApiKeyForAiAction=()=>true; setLoading=value=>{state.isSending=value;};\n'+
+    '      addMessage=(message,role,options)=>messages.push({message,role,mode:options?.mode});\n'+
+    '      window.MAUUserGemini={generate}; document.getElementById("chat-input").value=text; await sendMessage(); return messages;}\n'+
+    '  };\n'+hook),context);
   context.historyTest.state.activeProfileId = profileId;
   return { ...context.historyTest,chat,editor,clipboard };
 }
@@ -248,8 +253,8 @@ test('message editing saves in place and leaves the later reply and ticket draft
   const message = {
     dataset:{messageId:'user-message'},
     querySelector(selector) { return selector === '.desk-message-editor' ? edit : selector === '.message-bubble' ? bubble : null; },
-    classList:{ contains:role => role === 'user', remove(){} },
-    prepend(){}
+    classList:{ contains:role => role === 'user', remove(){}, toggle(){} },
+    append(){}
   };
   Object.defineProperty(harness.chat,'innerHTML',{get() {
     return '<div class="message user" data-message-id="user-message">'+bubble.innerHTML+'</div><div class="message ai">Existing reply</div>';
@@ -263,4 +268,46 @@ test('message editing saves in place and leaves the later reply and ticket draft
   assert.equal(harness.editor.value,base);
   assert.equal(await harness.copyResponseValue(harness.messageText(message)),true);
   assert.deepEqual(harness.clipboard,['Corrected request']);
+});
+
+test('ordinary chat is not treated as a ticket request, even with an existing draft', () => {
+  const app = savedChatsHarness(new Map(),'mauris-mananzan');
+  for (const prompt of ['Hello', 'Thank you!', 'Help me write a birthday card', 'I failed my exam', 'What is a bridge call?']) {
+    assert.equal(app.detectInteractionMode(prompt,base,''),'chat',prompt);
+    const outgoing = app.buildPrompt(prompt,'chat',{workspace:base});
+    assert.match(outgoing,/Respond naturally/);
+    assert.ok(outgoing.endsWith(prompt));
+    assert.doesNotMatch(outgoing,/BCDA|Please paste the ticket details|incident details to process/i);
+  }
+  assert.equal(app.detectInteractionMode('How can I verify this alert?',base,''),'qa');
+  assert.equal(app.normalizeAssistantOutput('Hi! How can I help?','chat'),'Hi! How can I help?');
+});
+
+test('explicit drafts, copied alerts and screenshots still route to Zoho drafting', () => {
+  const app = savedChatsHarness(new Map(),'mauris-mananzan');
+  assert.equal(app.detectInteractionMode('Can you draft a ticket for me?',base,''),'standard');
+  assert.equal(app.detectInteractionMode('Create a Zoho ticket',base,''),'standard');
+  assert.equal(app.detectInteractionMode('Subject: Meraki alert\nIssue Description: Network unreachable','',''),'standard');
+  assert.equal(app.detectInteractionMode('Veeam backup failed on VM01','',''),'standard');
+  assert.equal(app.detectInteractionMode('','','',true),'standard');
+  assert.equal(app.detectInteractionMode('Can you explain this screenshot?','','',true),'chat' /* answered conversationally */);
+  assert.doesNotMatch(app.buildPrompt('Draft a ticket','standard',{}),/Please paste the ticket details, email content/);
+});
+
+test('sending Hello reaches Gemini and preserves the existing ticket draft', async () => {
+  const app = savedChatsHarness(new Map(),'mauris-mananzan');
+  app.initializeChatSessions();
+  app.editor.value = base;
+  app.state.chatSessions[0].workspace = base;
+  app.state.chatSessions[0].draftMessageId = 'existing-draft';
+  let outgoing;
+  const replies = await app.runChat('Hello',async request => {
+    outgoing = request.messages.at(-1).text;
+    return {text:'Hi! How can I help?'};
+  });
+  assert.match(outgoing,/Employee message:\nHello$/);
+  assert.equal(replies.at(-1).message,'Hi! How can I help?');
+  assert.equal(replies.at(-1).mode,'chat');
+  assert.equal(app.state.chatSessions[0].draftMessageId,'existing-draft');
+  assert.equal(app.editor.value,base);
 });

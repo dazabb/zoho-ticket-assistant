@@ -1072,10 +1072,6 @@
       window.showSnackbar(message);
       return;
     }
-    if (typeof window.addMessage === "function") {
-      window.addMessage(message, "ai");
-      return;
-    }
     const snackbar = $("snackbar");
     if (snackbar) {
       snackbar.textContent = message;

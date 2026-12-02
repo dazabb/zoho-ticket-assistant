@@ -1,0 +1,4 @@
+OP DESK follow-up patch for the Operation Desk UI release
+Extract into the existing GitHub repository root, commit the changed files, and publish through GitHub Pages.
+Refresh MAU at the same site address. Saved chats remain with the existing browser profiles.
+General chat, hover actions, and the OP DESK logo are website changes. The existing Zoho extension can stay installed.

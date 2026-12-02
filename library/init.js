@@ -52,7 +52,6 @@ Troubleshooting performed:
 
 Paste the original alert or email details below.
 `;
-  const EMPTY_INCIDENT_PROMPT = "Please paste the ticket details, email content, alert, request, images, or bridge-call notes so I can generate the Zoho ticket auto-fill.";
   const ACCOUNT_ALIAS_RULES = [
     { account: "AMDOCS-SMART", customer: "Amdocs Philippines, Inc.", aliases: ["smart/e-pldt/amdocs", "amdocs-smart", "amdocs"] },
     { account: "PLDT", customer: "ePLDT", aliases: ["e-pldt", "epldt", "pldt"] },
@@ -145,7 +144,7 @@ Paste the original alert or email details below.
     /\bshould this\b/i
   ];
   const GENERATION_TRIGGER_PATTERNS = [
-    /\bcreate ticket\b/i,
+    /\b(?:create|prepare|make)\s+(?:an?\s+)?(?:new\s+)?(?:zoho\s+)?ticket\b/i,
     /\bgenerate\b.*\bticket\b/i,
     /\bupdate\b.*\bticket\b/i,
     /\bregenerate\b/i,
@@ -166,7 +165,7 @@ This text is not a prompt review request.
 
 When this prompt is pasted, immediately act as the Zoho Desk Ticket Auto-Fill Assistant.
 
-Goal: Automatically generate a Zoho ticket auto-fill from the provided ticket details, email content, monitoring alert, customer request, images, or bridge-call notes.
+Goal: Prepare Zoho fields when the employee asks to draft a ticket or provides a clear alert or incident report.
 
 Do not ask what the user wants to do.
 Do not offer options.
@@ -178,9 +177,7 @@ If ticket details are included, immediately generate:
 1. Zoho ticket auto-fill
 2. Viber Details/Zoho Comment on Ticket for initial troubleshooting
 
-If no ticket details are included, ask only this exact question:
-
-Please paste the ticket details, email content, alert, request, images, or bridge-call notes so I can generate the Zoho ticket auto-fill.
+If the requested draft lacks an issue or requested action, ask a short, specific follow-up about what happened or what work is needed. Answer any accompanying questions directly.
 
 You are a production-grade Zoho Desk ticket auto-fill assistant.
 
@@ -260,8 +257,7 @@ Next Safe Step for L1/L1.5:
 Capture/Document:
 Escalation Decision:
 
-If no usable incident or request details are present, return only:
-Please paste the ticket details, email content, alert, request, images, or bridge-call notes so I can generate the Zoho ticket auto-fill.
+When the source is incomplete, help with what is clear and ask for the most useful missing detail.
 
 Use these customer/account alias mappings when applicable:
 - EWB -> East West Bank
@@ -1223,7 +1219,7 @@ Severity answer structure:
   function formatMessageContent(text, role, mode) {
     const raw = repairText(text);
     if (role === "ai" && mode === "email") return renderClientEmail(raw);
-    if (role === "ai") {
+    if (role === "ai" && mode !== "chat") {
       const ticket = parseTicketReply(raw);
       if (ticket) return renderTicketReply(ticket);
     }
@@ -1396,7 +1392,7 @@ Severity answer structure:
       button.setAttribute('aria-pressed',String(selected));
     });
     const input=$('chat-input');
-    if(input) input.placeholder=mode==='zoho' ? 'Paste a ticket, alert, or screenshot...' :
+    if(input) input.placeholder=mode==='zoho' ? 'Ask a question or paste a ticket…' :
       mode==='email' ? 'Ask for changes to the client email...' :
       'Ask a question about troubleshooting...';
   }
@@ -1446,7 +1442,9 @@ Severity answer structure:
     if (!list) return;
     const query = $("chatHistorySearch").value.trim().toLowerCase();
     const selected = getActiveSession();
+    const actions = $("deskHistoryActions");
     list.replaceChildren();
+    let actionRow;
     state.chatSessions.forEach(function (session) {
       const subject = String(session.workspace || "").match(/^Subject:[ \t]*(.+)$/mi)?.[1] || "";
       if (!(session.name+" "+subject+" "+session.lastPromptedAccount).toLowerCase().includes(query)) return;
@@ -1463,9 +1461,17 @@ Severity answer structure:
         description.textContent = subject;
         button.append(description);
       }
-      list.append(button);
+      const row = document.createElement("div");
+      row.className = "desk-chat-row";
+      row.append(button);
+      if (session === selected) actionRow = row;
+      list.append(row);
     });
     if (!list.childElementCount) list.textContent = query ? "No matching chats." : "No saved chats yet.";
+    if (actions) {
+      actions.hidden = !actionRow;
+      (actionRow || $("deskHistory")).append(actions);
+    }
     for (const id of ["renameChatSessionBtn","copyChatSessionBtn","deleteChatSessionBtn"]) $(id).disabled = !selected;
   }
 
@@ -2206,8 +2212,8 @@ Severity answer structure:
     const snapshot = $("chat-messages")?.cloneNode(true);
     if (!snapshot) return "";
     snapshot.querySelectorAll("[data-chat-ui]").forEach(node => node.remove());
-    snapshot.querySelectorAll(".is-active-draft,.is-editing-message").forEach(node =>
-      node.classList.remove("is-active-draft","is-editing-message"));
+    snapshot.querySelectorAll(".is-active-draft,.is-editing-message,.desk-show-actions").forEach(node =>
+      node.classList.remove("is-active-draft","is-editing-message","desk-show-actions"));
     return snapshot.innerHTML;
   }
 
@@ -2237,20 +2243,34 @@ Severity answer structure:
     if (!message.querySelector(".message-bubble")) return;
     message.dataset.messageId ||= createSessionId();
     message.querySelector(":scope > .desk-message-tools")?.remove();
+    const user = message.classList.contains("user");
+    const status = !user && !message.querySelector(".ticket-result-card,.client-email-result") &&
+      /^(?:Zoho is opening a new ticket\b|Zoho Edit Ticket \d+ selected\.|Zoho autofill stopped:)/i.test(messageText(message));
+    message.classList.toggle("desk-system-message",status);
+    if (status) return;
     const tools = document.createElement("div");
     tools.className = "desk-message-tools";
     tools.dataset.chatUi = "";
-    const author = document.createElement("span");
-    author.textContent = message.classList.contains("user") ? "You" : "MAU";
-    tools.append(author);
     if (message.dataset.editedAt) {
       const edited = document.createElement("span");
       edited.className = "desk-edited";
       edited.textContent = "Edited";
       tools.append(edited);
     }
-    tools.append(chatButton("Edit","edit-message"),chatButton("Copy","copy-message"));
-    message.prepend(tools);
+    const copy = chatButton("Copy message","copy-message");
+    const edit = chatButton("Edit message","edit-message");
+    const icons = [
+      [copy,'<rect x="8" y="8" width="11" height="11" rx="2"/><path d="M15 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'],
+      [edit,'<path d="M5 15 15.5 4.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/><path d="m13.5 6.5 4 4"/>']
+    ];
+    for (const [button,icon] of icons) {
+      const label = button.textContent;
+      button.title = label;
+      button.setAttribute("aria-label",label);
+      button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icon+'</svg>';
+      tools.append(button);
+    }
+    message.append(tools);
   }
 
   function hydrateChat() {
@@ -3213,23 +3233,29 @@ Severity answer structure:
     });
   }
 
-  function detectConversationalQAMode(userText, workspaceText, ocrText) {
-    const user = String(userText || "").trim();
-    if (!user) return false;
-    if (detectExplicitGenerationRequest(user)) return false;
-    if (!QA_TRIGGER_PATTERNS.some(function (pattern) { return pattern.test(user); })) {
-      return false;
-    }
-
-    const context = [workspaceText, ocrText].filter(Boolean).join("\n\n");
-    return hasUsableIncidentDetails(context) || hasUsableIncidentDetails(user);
+  function isChatAside(text) {
+    return /^(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|thanks|thank you|that helped|okay|ok|got it)(?:[!.,\s]*(?:there|team|mau|again|very much)?[!.,\s]*)$/i.test(String(text || "").trim());
   }
 
-  function detectInteractionMode(userText, workspaceText, ocrText) {
-    const combined = [workspaceText, ocrText, userText].filter(Boolean).join("\n\n");
-    if (detectBridgeCallMode(combined)) return "bridge";
-    if (detectConversationalQAMode(userText, workspaceText, ocrText)) return "qa";
-    return "standard";
+  function detectInteractionMode(userText, workspaceText, ocrText, hasImage = false) {
+    const user = String(userText || "").trim();
+    if (isChatAside(user)) return "chat";
+    if (detectBridgeCallMode(user) && !/^(?:what (?:is|are)|define|explain)\b/i.test(user)) return "bridge";
+    const question = QA_TRIGGER_PATTERNS.some(pattern => pattern.test(user));
+    const instructional = /^(?:how|why|what|when|where|which|should i|can (?:i|we)|could (?:i|we))\b/i.test(user);
+    if (!instructional && detectExplicitGenerationRequest(user)) return "standard";
+    const reference = /\b(?:this|that|the current|above)\b.{0,24}\b(?:ticket|alert|issue|incident|draft|customer|field|account)\b/i;
+    const technical = /\b(?:backup|replication|restore|storage|server|database|network|firewall|vpn|vpg|vm|api|console|device|login|log in|zerto|veeam|atempo|rackware)\b/i.test(user);
+    if (question) {
+      return technical || /\b(?:ticket|alert|incident|severity|zoho)\b/i.test(user) ||
+        (reference.test(user) && hasUsableIncidentDetails(workspaceText)) ? "qa" : "chat";
+    }
+    const rawRequest = user.match(/^(?:subject|customer company name|issue description|ticket category|issue category|ticket properties|from|sent|alert|error|affected host)[ \t]*:/gim);
+    if ((rawRequest?.length >= 2) || /(?:^|\n)\s*(?:ticket properties|customer information)\b/i.test(user) ||
+        (/\b(?:failed|failure|not working|unreachable|not responding|outage|is down|exceeded)\b/i.test(user) && technical)) return "standard";
+    if (!user && (hasImage || hasUsableIncidentDetails(ocrText))) return "standard";
+    if (hasImage || (reference.test(user) && hasUsableIncidentDetails(workspaceText))) return "qa";
+    return "chat";
   }
 
   function looksLikePromptOnly(text) {
@@ -3289,6 +3315,9 @@ Severity answer structure:
     const workspace = String(context.workspace || "").trim();
     const ocrText = String(context.ocrText || "").trim();
     const userText = String(context.userText || userPrompt || "").trim();
+    if (mode === "chat") {
+      return "You are the OP DESK assistant. Respond naturally to the employee's latest message and help with the request. Answer greetings and general questions directly. If clarification is useful, ask one focused question. Use the conversation for follow-ups without assuming the employee is asking for a ticket. Produce a conversational response.\n\nEmployee message:\n" + userText;
+    }
     const freshAccountContext = Boolean(context.freshAccountContext);
 
     if (workspace && normalizeText(workspace) !== normalizeText(DEFAULT_WORKSPACE)) {
@@ -3354,7 +3383,7 @@ Severity answer structure:
       if (mode === "qa") {
         return "I need a bit more ticket context before I can answer that clearly. Point me to the specific field, mapping, category, severity, priority, or account detail you want explained.";
       }
-      return `\`\`\`text\n${EMPTY_INCIDENT_PROMPT}\n\`\`\``;
+      return "";
     }
 
     if (mode === "email") {
@@ -3366,6 +3395,7 @@ Severity answer structure:
       return bridgeMatch ? bridgeMatch[0].trim() : reply;
     }
 
+    if (mode === "chat") return reply;
     if (mode === "qa") {
       return normalizeQaReply(reply);
     }
@@ -3513,7 +3543,7 @@ Severity answer structure:
     showSnackbar("Workspace updated from the latest assistant response.");
   }
 
-  async function fetchTeamAiResponse(prompt, includeHistory = false, images = []) {
+  async function fetchTeamAiResponse(prompt, includeHistory = false, images = [], conversation = false) {
     if (!window.MAUUserGemini) throw new Error("Gemini API module is unavailable.");
     const model = $("my-select-dropdown").value;
     const history = (includeHistory ? state.chatConversation.slice(-8) : []).map(function (item) {
@@ -3522,6 +3552,12 @@ Severity answer structure:
         text: Array.isArray(item.parts) ? item.parts.map(p => p.text || "").join("\n") : ""
       };
     }).filter(item => item.text);
+    const visibleHistory = conversation ? [...$("chat-messages").querySelectorAll(".message")].slice(0,-1)
+      .filter(message => !message.classList.contains("desk-system-message"))
+      .slice(-8).map(message => ({
+        role: message.classList.contains("user") ? "user" : "model",
+        text: messageText(message).slice(0,2200)
+      })).filter(message => message.text && !/^Please paste the ticket details, email content, alert, request,/i.test(message.text)) : history;
     const corrections = [...$("chat-messages").querySelectorAll(".message[data-edited-at]")]
       .slice(-4).map(message => (message.classList.contains("user") ? "Employee" : "MAU")+": "+messageText(message).slice(0,1200));
     const currentPrompt = corrections.length
@@ -3529,7 +3565,7 @@ Severity answer structure:
       : prompt;
     const result = await window.MAUUserGemini.generate({
       model,
-      messages: history.concat([{role:"user", text:currentPrompt, images}])
+      messages: visibleHistory.concat([{role:"user", text:currentPrompt, images}])
     });
     if (!result.text) throw new Error("Gemini returned an empty response.");
     return result.text;
@@ -3553,14 +3589,19 @@ Severity answer structure:
 
     const latestAttachment = [...state.attachments].reverse().find(a => a && a.status === 'ready' && a.ocrText);
     const latestOcr = String(latestAttachment?.ocrText || '');
+    const intent = detectInteractionMode(userText,getMeaningfulWorkspaceText(),latestOcr,
+      state.attachments.some(attachment => attachment.status === "ready" && attachment.file));
+    const emailIntent = /\b(?:email|acknowledg\w*|reply|rewrite|revise|formal|shorter|concise)\b/i.test(userText);
+    let mode = state.outputMode === "email" && !isChatAside(userText) && (emailIntent || intent === "standard") ? "email" :
+      state.outputMode === "qa" && intent !== "chat" ? "qa" : intent;
     const safety = window.MAUCustomerSafety;
-    const identified = safety?.sourceIdentity({userText,ocrText:latestOcr}) || {key:'',ambiguous:false};
+    const identified = (mode !== "chat" && safety?.sourceIdentity({userText,ocrText:latestOcr})) || {key:'',ambiguous:false};
     if (identified.ambiguous) {
       showSnackbar('This request shows different customers. Please specify which ticket belongs to the customer you want.');
       return;
     }
-    const basicIncoming = findIncomingCustomer(userText);
-    const attachmentIncoming = findIncomingCustomer(latestOcr);
+    const basicIncoming = mode === "chat" ? {key:'',ambiguous:false} : findIncomingCustomer(userText);
+    const attachmentIncoming = mode === "chat" ? {key:'',ambiguous:false} : findIncomingCustomer(latestOcr);
     const incoming = identified.key
       ? {key:identified.key,ambiguous:false}
       : (basicIncoming.key || basicIncoming.ambiguous ? basicIncoming : attachmentIncoming);
@@ -3590,32 +3631,30 @@ Severity answer structure:
     try {
       const workspaceText = getMeaningfulWorkspaceText();
       const ocrText = getLatestReadyOcrText() || getCombinedOcrText().trim();
-      const mode = state.outputMode === "email" ? "email" :
-        state.outputMode === "qa" ? "qa" : detectInteractionMode(userText, workspaceText, ocrText);
       const currentAccountKey = incoming.key || resolveAccountKeyFromContext(workspaceText, ocrText, userText) || previousAccount;
       const focusedUserText = safety && userText.includes('Ticket Properties') ? safety.focusTicket(userText) : userText;
       const scopedContext = buildScopedPromptContext(focusedUserText, currentAccountKey);
       if (safety) scopedContext.ocrText = safety.focusTicket(scopedContext.ocrText);
       const combinedInput = [scopedContext.workspace, scopedContext.ocrText, scopedContext.userText].filter(Boolean).join("\n\n");
-      if (!hasUsableIncidentDetails(combinedInput) && !state.attachments.some(a => a.status === 'ready' && a.file) && mode !== "qa") {
-        addMessage(EMPTY_INCIDENT_PROMPT, "ai");
-        return;
-      }
-
       let prompt = buildPrompt(userText, mode, scopedContext);
       const lockedCustomer = safety?.byKey(currentAccountKey);
-      if (lockedCustomer) {
+      if (lockedCustomer && mode !== "chat") {
         prompt += `\n\nCURRENT TICKET — VERIFIED CUSTOMER: ${lockedCustomer.company}\nExact Zoho Account Name: ${lockedCustomer.account || 'Needs verification in Zoho Desk'}\nSubject customer label: ${lockedCustomer.subject}. Never replace this customer with a company merely mentioned in a ticket list, previous conversation, or forwarded email. Preserve the actual current alert platform (Zerto is not RackWare). If the supplied current ticket conflicts, flag it instead of guessing.`;
       }
       const imageParts = await Promise.all(state.attachments.filter(a => a.status === 'ready' && a.file).slice(0,4).map(fileToGeminiImage));
       if (imageParts.length) prompt += "\n\nIMPORTANT: The user provided actual screenshots as image parts. Read the images directly. Extract only visible facts and exact errors. Do not ask the user to paste text already visible in the screenshots. Treat user-provided company name as intended customer, but flag if the screenshot clearly belongs to another company. Do not invent unreadable fields or claim actions were performed.";
       if (mode === 'standard' && imageParts.length) prompt += "\nAfter the ticket block, add one line, Intake Screenshot: Viber, Microsoft Teams, Email, Web, or Unknown. Classify the visible outer interface of the original intake. A monitoring image embedded inside a chat still counts as chat. Use Unknown when screenshots disagree or the interface is unclear.";
-      const reply = await fetchTeamAiResponse(prompt, mode === 'qa' || mode === 'bridge' || mode === 'email', imageParts);
+      const reply = await fetchTeamAiResponse(prompt, mode === 'qa' || mode === 'bridge' || mode === 'email', imageParts, mode === "chat");
       // Prevent delayed responses from being inserted into another profile or chat.
       if (state.activeProfileId !== sendingProfile || state.activeSessionId !== sendingSession) return;
       const screenshotLine = /^[ \t]*Intake Screenshot:[ \t]*(Viber|Microsoft Teams|Email|Web|Unknown)[ \t]*$/im;
       const screenshotKind = imageParts.length && mode === 'standard' ? reply.match(screenshotLine)?.[1] : '';
       let normalizedReply = normalizeAssistantOutput(reply.replace(screenshotLine, ''), mode);
+      if (mode === "standard" && (!parseTicketReply(normalizedReply) || !/^Subject:[ \t]*\S/im.test(normalizedReply))) {
+        mode = "chat";
+        normalizedReply = normalizeAssistantOutput(reply.replace(screenshotLine,""),"chat")
+          .replace(/^\x60{3}(?:text)?[ \t]*\r?\n|\r?\n\x60{3}[ \t]*$/gi,"");
+      }
       if(mode==='email' && window.MAUTicketCompanions){
         const prior=[...state.chatConversation].reverse().find(item=>item.role==='model' && item.parts?.[0]?.text);
         normalizedReply=window.MAUTicketCompanions.finishEmail(normalizedReply,combinedInput,prior?.parts?.[0]?.text||'');
@@ -3681,7 +3720,7 @@ Severity answer structure:
         parts: [{ text: normalizedReply }]
       });
       persistConversation();
-      if (mode !== "bridge") {
+      if (mode !== "bridge" && mode !== "chat") {
         const session = getActiveSession();
         if (session) {
           session.lastPromptedAccount = currentAccountKey;
@@ -3909,6 +3948,10 @@ Severity answer structure:
       $("savedChatList").addEventListener("click", event => {
         const button = event.target.closest("[data-session]");
         if (!button) return;
+        if (window.matchMedia?.("(hover: none)").matches && button.dataset.session === state.activeSessionId) {
+          button.closest(".desk-chat-row")?.classList.toggle("desk-show-actions");
+          return;
+        }
         switchChatSession(button.dataset.session);
         $("chatHistoryDrawer").close();
         $("navTickets").click();
@@ -3933,6 +3976,13 @@ Severity answer structure:
       });
       $("clearAttachmentsBtn").addEventListener("click", clearAttachments);
       $("chat-messages").addEventListener("click", async function (event) {
+        if (window.matchMedia?.("(hover: none)").matches && !event.target.closest("button,a,summary,input,textarea,select,label")) {
+          const tapped = event.target.closest(".message");
+          $("chat-messages").querySelectorAll(".desk-show-actions").forEach(message => {
+            if (message !== tapped) message.classList.remove("desk-show-actions");
+          });
+          tapped?.classList.toggle("desk-show-actions");
+        }
         const actionButton = event.target.closest("[data-chat-action]");
         if (actionButton) {
           const message = actionButton.closest(".message");
